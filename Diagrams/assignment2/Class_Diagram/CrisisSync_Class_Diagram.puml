@@ -327,6 +327,7 @@ package javafx {
 	+onViewReportClicked(): void
 	+onGenerateOnDemandClicked(): void
 	+displayReport(report: Report): void
+	+showUtilizationChart(report: UtilizationReport): void
 }
 +class EventStatusScreen <<boundary>> {
 	+refreshStatus(incident: Incident): void
@@ -564,6 +565,7 @@ package javafx {
 	- requiredEquipmentTypes: Map
 	- startedAt: LocalDateTime
 	- completedAt: LocalDateTime
+	- consumablesCost: double
 	+addDependency(prerequisiteTask: Task): void
 	+removeDependency(prerequisiteTask: Task): void
 	+hasCycle(candidateTask: Task): boolean
@@ -585,16 +587,24 @@ package javafx {
 	- role: UserRole
 	- isActive: boolean
 }
+note "Only DISPATCHER can get all open incidents (getOpenEvents); a FIELD_COMMANDER gets only getOpenEventsForCommander." as note_kAl4skWAUAAACxUx
+note "All business logic is on the server and independent of JavaFX; a future web or mobile client only needs to send the same Message types." as note_WqmAskWAUAAACxQd
+note "calculateCost(): staff hours from Reservation reservedAt/releasedAt, engine hours from Equipment.engineHours, consumables from the sum of Task.consumablesCost" as note_WFLPMkWAUAAACxMO
+note "On commit, the task moves from READY to ACTIVE" as note_t9I3MkWAUAAACxKV
+note "addTask() creates the task as BLOCKED if it has an open prerequisite, otherwise READY. removeDependency() moves the task to READY when no open prerequisites remain. cancelTask() is allowed only from a non-final state, and it also cancels every dependent task (directly or indirectly) that isn't final and releases its resources." as note_FI1XMkWAUAAACxJX
+note "StaffMember uses AVAILABLE, RESERVED, NOT_AVAILABLE. Equipment uses AVAILABLE, RESERVED, OUT_OF_SERVICE. A maintenance update accepts only OUT_OF_SERVICE or AVAILABLE" as note_mY4XMkWAUAAACxIs
+note "Only SYSTEM_ADMIN can view and generate reports." as note__TjnMkWAUAAACxIb
+note "Only DISPATCHER can reserve resources (manual or automatic) and assign a replacement item." as note_ZlVHMkWAUAAACxHB
+note "Only DISPATCHER can build task trees (add tasks, define packages, add/remove dependencies)." as note_BkCHMkWAUAAACxEa
 note "Connects to the external MySQL database via JDBC; the single source of truth for all data." as note_YepG0kWGAqCIZBmv
 note "CrisisSyncClient extends ObservableClient; the client controllers observe it, and handleResponse() updates the screen whenever the server pushes a change." as note_sIHk0kWGAqCIZBec
 note "commander.role must be FIELD_COMMANDER" as note_DQwQ0kWGAqCIZBJg
 note "Only SYSTEM_ADMIN can start the data import, from inside the system." as note_zHgjEkWGAqCIaSyx
-note "only DISPATCHER can trigger Auto_Allocation" as note_5kP5EkWGAqCIaSnG
 note "Strategy pattern: TaskResourceAllocationManager delegates resource selection to an AllocationStrategy chosen by the dispatcher's criterion. NearestLocationStrategy and FastestAvailabilityStrategy are interchangeable; a new criterion = one new subclass. On conflict the manager retries the next best candidate, up to 2 times." as note_rFypEkWGAqCIaSmB
 note "Only SYSTEM_ADMIN views the history; it is read-only" as note_1FpuEkWGAqCIaScN
 note "completeTask() also moves every dependent task whose prerequisites are all COMPLETED from BLOCKED to READY" as note_8aBmEkWGAqCIaSWJ
 note "Adapter pattern: simulates the national billing system; returns APPROVED with a transaction token , or REJECTED when simulateRejection is true" as note_jUg6EkWGAqCIaSSP
-note "Only OPERATIONAL_CREW or FIELD_COMMANDER can report a malfunction, during an ACTIVE task; the item becomes OUT_OF_SERVICE" as note_R088EkWGAqCIaSJQ
+note "Only OPERATIONAL_CREW or FIELD_COMMANDER can report a malfunction, during an ACTIVE task; the item becomes OUT_OF_SERVICE.\nThe server pushes the change to the dispatcher, who must assign a replacement item (replaceFaultyEquipment)." as note_R088EkWGAqCIaSJQ
 note "Atomic JDBC transaction: SELECT ... FOR UPDATE, check AVAILABLE, UPDATE to RESERVED and commit; rollback& return CONFLICT if taken. Prototype uses optimistic locking ( WHERE version = ?).\n\n " as note_ETH74kWGAqCIaR41
 note "only OPERATIONAL_CREW can report a shift start/end and set readinessStatus(AVAILABLE or NOT_AVAILABLE)." as note_r8WujEWGAqAOCg_r
 note "implements Serializable,so OCSF can send it over TCP/IP. The only link between client and server classes" as note_jMZ_4kWGAqCIaRcC
@@ -608,7 +618,7 @@ note "Assigned FieldCommander(UserAccount) views and completes the task" as note
 note "Tasks form a DAG (directed acyclic graph) . Dependencies can be changed only while Task.status == BLOCKED." as note_9Xb4TEWGAqAOChlA
 note "only user with role == DISPATCHER can open , close, or cancel an incident" as note_Kk2gTEWGAqAOCheZ
 note "when UserAccount.role == FIELD_COMMANDER the account is linked 1 to 1 to a StaffMember resource so it can be reserved for tasks while continuing to operate in the system" as note_LlVjjEWGAqAOChRo
-note "only LOGISTICS_OFFICER can invoke ResourceManager operations (manage pool, update maintenance,transfer equipment , set availability)." as note_q3t1jEWGAqAOChKn
+note "only LOGISTICS_OFFICER can invoke ResourceManager operations (manage pool, update maintenance, transfer equipment, set availability)." as note_q3t1jEWGAqAOChKn
 ServerUserManagementController "1" -- "0..*" UserAccount : manages
 Shift "0..*" -- "1" UserAccount : reports
 ServerCrewController .. note_r8WujEWGAqAOCg_r
@@ -730,7 +740,6 @@ Task "1" -- "0..*" Reservation : records
 Resource "1" -- "0..*" Reservation : of
 TaskResourceAllocationManager "1" -- "0..*" Reservation : creates
 AllocationStrategy .. note_rFypEkWGAqCIaSmB
-note_5kP5EkWGAqCIaSnG .. TaskResourceAllocationManager
 Report <|-- SlaReport
 Report <|-- UtilizationReport
 ReportGenerationController "1" -- "0..*" Report : generates
@@ -742,4 +751,15 @@ note_DQwQ0kWGAqCIZBJg .. Task
 ClientControl <|-- ClientLoginController
 note_sIHk0kWGAqCIZBec .. CrisisSyncClient
 DBConnector .. note_YepG0kWGAqCIZBmv
+TaskManagerController .. note_BkCHMkWAUAAACxEa
+note_ZlVHMkWAUAAACxHB .. TaskResourceAllocationManager
+note__TjnMkWAUAAACxIb .. ReportGenerationController
+ResourceStatus .. note_mY4XMkWAUAAACxIs
+TaskManagerController .. note_FI1XMkWAUAAACxJX
+ResourceDAO .. note_t9I3MkWAUAAACxKV
+IncidentManagerController .. note_WFLPMkWAUAAACxMO
+AuditLogManagerController "1" -- "1" ResourceManagerController : logs via
+TaskResourceAllocationManager "1" -- "1" AuditLogManagerController : logs via
+RequestRouter .. note_WqmAskWAUAAACxQd
+IncidentManagerController .. note_kAl4skWAUAAACxUx
 @enduml
