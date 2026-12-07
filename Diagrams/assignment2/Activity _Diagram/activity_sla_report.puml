@@ -1,0 +1,62 @@
+@startuml SLA_Report_Activity
+title Generate and View SLA Report
+
+|Scheduler / Timer|
+|System Administrator|
+|ClientReportsController|
+|ReportGenerationController|
+
+|Scheduler / Timer|
+start
+if () then ([end of month reached])
+  :Trigger monthly SLA report generation;
+  |ReportGenerationController|
+  :Receive scheduled generation request;
+  :Set report period to the month that ended;
+else ([administrator requests report])
+  |System Administrator|
+  :Log in as System Administrator;
+  :Open reports screen;
+  repeat
+    |System Administrator|
+    :Select SLA report and month;
+    |ClientReportsController|
+    :Validate selected month;
+  repeat while () is ([selected month has not ended]) not ([selected month has ended])
+  |ClientReportsController|
+  :Send SLA report request to server;
+  |ReportGenerationController|
+  :Receive SLA report request;
+  :Set report period to the selected month;
+endif
+
+|ReportGenerationController|
+:Check whether SLA report exists for the period;
+if () then ([report exists])
+  :Retrieve stored SLA report;
+else ([report does not exist])
+  fork
+    :Retrieve events with completed tasks in the period;
+  fork again
+    :Retrieve task completion times in the period;
+  end fork
+  :Calculate time from event opening to last task completion;
+  :Calculate average time per event type;
+  :Build SLA report;
+  :Save SLA report;
+endif
+
+|ReportGenerationController|
+if () then ([administrator request])
+  :Send SLA report to client;
+  |ClientReportsController|
+  :Display SLA report;
+  |System Administrator|
+  :View SLA report;
+  stop
+else ([scheduled generation])
+  |ReportGenerationController|
+  :Mark SLA report as available for viewing;
+  stop
+endif
+@enduml
