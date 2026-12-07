@@ -1,0 +1,765 @@
+@startuml
+package "server.dao" {
+	+class DBConnector {
+		- url: String
+		+getConnection(): Connection
+	}
+	+class UserDAO {
+		+findByUsername(username: String): UserAccount
+		+findById(userId: int): UserAccount
+		+findAll(): List
+		+save(user: UserAccount): void
+		+update(user: UserAccount): void
+		+saveShift(s: Shift): void
+	}
+	+class ResourceDAO {
+		+findAll(): List
+		+findAvailable(type: EquipmentType): List
+		+findAvailableStaff(role: StaffRole): List
+		+insert(resource: Resource): int
+		+delete(resourceId: int): void
+		+updateStatus(resourceId: int, status: ResourceStatus): void
+		+updateStation(resourceId: int, stationId: int): void
+		+reservePackageAtomically(taskId: int, resourceIds: List): boolean
+		+releaseByTask(taskId: int): void
+		+findById(resourceId: int): Resource
+	}
+	+class IncidentDAO {
+		+insert(incident: Incident): int
+		+findById(incidentId: int): Incident
+		+findOpen(): List
+		+findHistory(fromDate: LocalDate, toDate: LocalDate, type: IncidentType, status: IncidentStatus): List
+		+updateStatus(incidentId: int, status: IncidentStatus): void
+		+saveCost(cost: IncidentCost): void
+	}
+	+class TaskDAO {
+		+insert(task: Task): int
+		+findById(taskId: int): Task
+		+findByIncident(incidentId: int): List
+		+updateStatus(taskId: int, status: TaskStatus): void
+		+insertDependency(taskId: int, prerequisiteId: int): void
+		+deleteDependency(taskId: int, prerequisiteId: int): void
+	}
+	+class AuditLogDAO {
+		+insert(entry: AuditLogEntry): void
+		+findByIncident(incidentId: int): List
+	}
+	+class ReportDAO {
+		+averageCloseTimeByType(month: YearMonth): Map
+		+utilizationByResourceType(month: YearMonth): Map
+		+findAll(): List
+		+save(report: Report): void
+	}
+}
+package "common.protocol" {
+	+entity Message {
+		- type: MessageType
+		- payload: Object
+		- senderUserId: int
+	}
+	+enum MessageType {
+		 LOGIN
+		 LOGOUT
+		 CREATE_USER
+		 ASSIGN_ROLE
+		 IMPORT_DATA
+		 REPORT_SHIFT
+		 REPORT_READINESS
+		 GET_RESOURCES
+		 UPDATE_MAINTENANCE
+		 TRANSFER_EQUIPMENT
+		 REPORT_MALFUNCTION
+		 OPEN_EVENT
+		 GET_EVENT_STATUS
+		 CANCEL_EVENT
+		 CLOSE_EVENT
+		 ADD_TASK
+		 ADD_DEPENDENCY
+		 CANCEL_TASK
+		 COMPLETE_TASK
+		 RESERVE_PACKAGE
+		 AUTO_ALLOCATE
+		 REPLACE_ITEM
+		 GET_HISTORY
+		 GENERATE_REPORT
+		 TASK_UPDATED
+		 RESOURCE_UPDATED
+		 CONFLICT
+		 ERROR
+		 OK
+	}
+}
+package ocsf {
+	package client {
+		+abstract class AbstractClient {
+			+openConnection(): void
+			+sendToServer(msg: Object): void
+			#{abstract} handleMessageFromServer(msg: Object): void
+			#connectionClosed(): void
+		}
+		+class ObservableClient {
+		}
+	}
+	package server {
+		+abstract class AbstractServer {
+			+listen(): void
+			+sendToAllClients(msg: Object): void
+			#{abstract} handleMessageFromClient(msg: Object, client: ConnectionToClient): void
+			#clientConnected(client: ConnectionToClient): void
+			#clientDisconnected(client: ConnectionToClient): void
+		}
+		+class ConnectionToClient {
+			+sendToClient(msg: Object): void
+			+getInetAddress(): InetAddress
+		}
+	}
+}
+package javafx {
+	+class "Application " as Application_ {
+	}
+}
++class SqlScriptDataImporter <<control>> {
+	+importData(filePath: String): List
+}
++class JsonDataImporter <<control>> {
+	+importData(filePath: String): List
+}
++enum ReportType {
+	 SLA_COMPLIANCE
+	 RESOURCE_UTILIZATION
+}
++entity UtilizationReport {
+	- utilizationByEquipmentType: Map
+	- utilizationByStaffRole: Map
+	+calculate(data: Map): void
+}
++entity SlaReport {
+	- avgHoursByIncidentType: Map
+	+calculate(data: Map): void
+}
++abstract class Report <<entity>> {
+	- reportId: int
+	- month: YearMonth
+	- generatedAt: LocalDateTime
+	+generate(data: Map): void
+	+{abstract} calculate(data: Map): void
+}
++entity Reservation {
+	- reservationId: int
+	- reservedAt: LocalDateTime
+	- releasedAt: LocalDateTime
+}
++enum AllocationCriterion {
+	 NEAREST_LOCATION
+	 FASTEST_AVAILABILITY
+}
++enum ReservationResult {
+	 SUCCESS
+	 CONFLICT
+	 TASK_NOT_READY
+	 RESOURCE_UNAVAILABLE
+	 NO_ALTERNATIVE
+}
++enum BillingResult {
+	 APPROVED
+	 REJECTED
+}
++class MockBillingAdapter <<boundary>> {
+	- simulateRejection: boolean
+	+submitBillingRequest(cost: IncidentCost): BillingResult
+}
++class ServerMonitorScreen <<boundary>> {
+	+showClientConnected(ip: String, host: String): void
+	+showClientDisconnected(ip: String): void
+	+appendLog(line: String): void
+}
++class DataImportController <<control>> {
+	+importFile(filePath: String): int
+}
++class AuditLogManagerController <<control>> {
+	+logAction(performedBy: UserAccount, entityType: String, entityId: int, action: String, oldValue: String, newValue: String): void
+	+getEventTimeline(incidentId: int): List
+	+getLogsForEntity(entityType: String, entityId: int): List
+}
++class ServerCrewController <<control>> {
+	+startShift(crewMemberId: int): Shift
+	+endShift(crewMemberId: int): void
+	+reportReadiness(crewMemberId: int, status: ReadyStatus): void
+}
++class ReportGenerationController <<control>> {
+	+generateMonthlyReports(month: YearMonth): void
+	+generateReport(type: ReportType, month: YearMonth): Report
+	+getGeneratedReports(): List
+	+getReport(reportId: int): Report
+	+scheduleMonthlyGeneration(): void
+}
++class TaskResourceAllocationManager <<control>> {
+	+getAvailableResourcesForTask(taskId: int): List
+	+reserveResourcesManually(taskId: int, resourceIds: List): ReservationResult
+	+allocateResourcesAutomatically(taskId: int, strategy: AllocationStrategy): ReservationResult
+	+releaseTaskResources(taskId: int): void
+	+replaceFaultyEquipment(taskId: int, faultyId: int, replacementId: int): boolean
+	+selectStrategy(criterion: AllocationCriterion): AllocationStrategy
+}
++class TaskManagerController <<control>> {
+	+addTask(incidentId: int, name: String, estimatedMinutes: int): Task
+	+defineResourcePackage(taskId: int, requiredStaffRoles: Map, requiredEquipmentTypes: Map): boolean
+	+addDependency(taskId: int, prerequisiteId: int): boolean
+	+removeDependency(taskId: int, prerequisiteId: int): boolean
+	+getCancellationImpact(taskId: int): int
+	+cancelTask(taskId: int): void
+	+cancelAllTasks(incidentId: int): void
+	+completeTask(taskId: int, reportedBy: UserAccount): boolean
+	+getTasksForCommander(commanderId: int): List
+	+getTaskForCrewMember(crewMemberId: int): Task
+}
++class IncidentManagerController <<control>> {
+	+openEvent(name: String, type: IncidentType, location: String, openedBy: UserAccount): Incident
+	+getOpenEvents(): List
+	+getOpenEventsForCommander(commanderId: int): List
+	+getEventStatus(incidentId: int): Incident
+	+closeEvent(incidentId: int): BillingResult
+	+cancelEvent(incidentId: int): void
+	+getEventHistory(fromDate: LocalDate, toDate: LocalDate, type: IncidentType, status: IncidentStatus): List
+	+calculateCost(incidentId: int): IncidentCost
+}
++enum LoginResult {
+	 SUCCESS
+	 USER_NOT_FOUND
+	 WRONG_PASSWORD
+	 ACCOUNT_INACTIVE
+}
++class ServerLoginController <<control>> {
+	+login(username: String, password: String, client: ConnectionToClient): LoginResult
+	+logout(client: ConnectionToClient): void
+	+getLoggedInUser(client: ConnectionToClient): UserAccount
+	+isAuthorized(client: ConnectionToClient, requiredRole: UserRole): boolean
+}
++class RequestRouter <<control>> {
+	+route(msg: Message, client: ConnectionToClient): void
+}
++class CrisisSyncServer <<control>> {
+	#handleMessageFromClient(msg: Object, client: ConnectionToClient): void
+	#clientDisconnected(client: ConnectionToClient): void
+	+sendToEventSubscribers(eventId: int, msg: Message): void
+	#serverStarted(): void
+	#clientConnected(client: ConnectionToClient): void
+}
++class ClientCrewController <<control>> {
+	+reportShiftStart(): void
+	+reportShiftEnd(): void
+	+reportReadiness(status: ReadyStatus): void
+	+getMyTask(): void
+}
++class ClientReportsController <<control>> {
+	+getGeneratedReports(): void
+	+getReportById(reportId: int): void
+	+generateOnDemandReport(type: ReportType, month: YearMonth): void
+	+getEventHistory(fromDate: LocalDate, toDate: LocalDate, type: IncidentType, status: IncidentStatus): void
+	+getEventDetails(eventId: int): void
+}
++class ClientTaskController <<control>> {
+	+addTask(incidentId: int, name: String, estimatedMinutes: int): void
+	+defineResourcePackage(taskId: int, requiredStaffRoles: Map, requiredEquipmentTypes: Map): void
+	+addDependency(taskId: int, prerequisiteTaskId: int): void
+	+removeDependency(taskId: int, prerequisiteTaskId: int): void
+	+reserveManually(taskId: int, resourceIds: List): void
+	+autoAllocate(taskId: int, criterion: AllocationCriterion): void
+	+assignReplacementItem(taskId: int, faultyItemId: int, replacementItemId: int): void
+	+cancelTask(taskId: int): void
+	+getMyTasks(): void
+	+reportTaskCompletion(taskId: int): void
+}
++class ClientEventController <<control>> {
+	+openEvent(name: String, type: IncidentType, location: String): void
+	+getOpenEvents(): void
+	+openEventStatus(eventId: int): void
+	+closeEventStatus(eventId: int): void
+	+closeEvent(eventId: int): void
+	+cancelEvent(eventId: int): void
+}
++class LogisticsOfficerScreen <<boundary>> {
+	+onViewPersonnelPoolClicked(): void
+	+onAddStaffMemberClicked(): void
+	+onViewEquipmentPoolClicked(): void
+	+onAddEquipmentClicked(): void
+	+onRemoveResourceClicked(): void
+	+onUpdateMaintenanceStatusClicked(): void
+	+onTransferEquipmentClicked(): void
+	+onUpdateExceptionalAvailabilityClicked(): void
+}
++abstract class ClientControl <<control>> {
+	+handleResponse(msg: Message): void
+}
++class ClientResourceController <<control>> {
+	+getPersonnelPool(): void
+	+getEquipmentPool(): void
+	+addStaffMember(name: String, role: StaffRole, stationId: int): void
+	+addEquipment(type: EquipmentType, stationId: int): void
+	+removeResource(resourceId: int): void
+	+updateMaintenanceStatus(equipmentId: int, status: ResourceStatus): void
+	+transferEquipment(equipmentId: int, newStationId: int): void
+	+updateExceptionalAvailability(staffId: int, availability: ExceptionalAvailability): void
+	+reportEquipmentMalfunction(equipmentId: int): void
+}
++class ClientUserManagementController <<control>> {
+	+createUser(username: String, password: String, role: UserRole): void
+	+assignRole(userId: int, role: UserRole): void
+	+deactivateUser(userId: int): void
+	+resetPassword(userId: int, newPassword: String): void
+	+changeUsername(userId: int, newUsername: String): void
+	+getAllUsers(): void
+	+getUserByUsername(username: String): void
+	+importData(filePath: String): void
+}
++class ClientLoginController <<control>> {
+	+login(username: String, password: String): void
+	+handleLoginResponse(result: LoginResult, role: UserRole): void
+	+openRoleScreen(role: UserRole): void
+	+logout(): void
+}
++class CrisisSyncClient <<control>> {
+	- host: String
+	- port: int
+	#handleMessageFromServer(msg: Object): void
+}
++class ReportsScreen <<boundary>> {
+	+onViewReportClicked(): void
+	+onGenerateOnDemandClicked(): void
+	+displayReport(report: Report): void
+	+showUtilizationChart(report: UtilizationReport): void
+}
++class EventStatusScreen <<boundary>> {
+	+refreshStatus(incident: Incident): void
+	+onTaskSelected(): void
+	+onManualReservationClicked(): void
+	+onAutoAllocationClicked(): void
+	+onCancelTaskClicked(): void
+	+onCloseEventClicked(): void
+	+onCancelEventClicked(): void
+	+onReportTaskCompletionClicked(): void
+	+confirmCancellation(affectedTasks: int): boolean
+	+highlightOverdueTasks(): void
+}
++abstract class SecondaryScreen <<boundary>> {
+	+onBackClicked(): void
+}
++class OperationalCrewScreen <<boundary>> {
+	+onReportShiftStartClicked(): void
+	+onReportReadinessClicked(): void
+	+onViewTasksClicked(): void
+	+onReportEquipmentMalfunctionClicked(): void
+	+onReportShiftEndClicked(): void
+}
++class FieldCommanderScreen <<boundary>> {
+	+onViewMyTasksClicked(): void
+	+onOpenEventStatusClicked(): void
+	+onReportEquipmentMalfunctionClicked(): void
+}
++class DispatcherScreen <<boundary>> {
+	+onOpenEventClicked(): void
+	+onViewOpenEventsClicked(): void
+	+onOpenEventStatusClicked(): void
+	+onAddTaskClicked(): void
+	+onDefineResourcePackageListClicked(): void
+	+onAddDependencyClicked(): void
+	+onRemoveDependencyClicked(): void
+	+onAssignReplacementItemClicked(): void
+}
++abstract class RoleScreen <<boundary>> {
+	+onLogoutClicked(): void
+}
++abstract class BaseScreen <<boundary>> {
+	+showMessage(message: String, isError: boolean): void
+	+closeScreen(): void
+}
++class AdminScreen <<boundary>> {
+	+onCreateNewUserClick(): void
+	+onAssignRoleClicked(): void
+	+onDeactivateUserClicked(): void
+	+onResetPasswordClicked(): void
+	+onChangeUsernameClicked(): void
+	+onViewEventHistoryClicked(): void
+	+onFilterHistoryClicked(): void
+	+onEventSelectedClicked(): void
+	+onOpenReportsClicked(): void
+	+onImportDataClicked(): void
+}
++class LoginScreen <<boundary>> {
+	- usernameField: TextField
+	- passwordField: PasswordField
+	- loginButton: Button
+	- messageLabel: Label
+	- serverIpField: TextField
+	- serverPortField: TextField
+	+onLoginClicked(): void
+	+openRoleScreen(role: UserRole): void
+}
++class ClientApplicationLauncher <<control>> {
+}
++class CsvDataImporter <<control>> {
+	+importData(filePath: String): List
+}
++abstract class DataImporter <<control>> {
+	+{abstract} importData(filePath: String): List
+	+validateSchema(filePath: String): boolean
+}
++entity AuditLogEntry {
+	- logId: int
+	- entityType: String
+	- entityId: int
+	- action: String
+	- oldValue: String
+	- newValue: String
+	- timestamp: LocalDateTime
+	+formatLogLine(): String
+}
++entity IncidentCost {
+	- staffHourCost: double
+	- equipmentEngineHourCost: double
+	- consumablesCost: double
+	- totalCost: double
+	- transactionToken: String
+	- isApproved: boolean
+	+calculateTotalCost(): double
+}
++abstract class BillingAdapter <<boundary>> {
+	+{abstract} submitBillingRequest(cost: IncidentCost): BillingResult
+}
++class FastestAvailabilityStrategy <<control>> {
+	+selectResources(task: Task, availableStaff: List, availableEquipment: List): List
+}
++class NearestLocationStrategy <<control>> {
+	+selectResources(task: Task, availableStaff: List, availableEquipment: List): List
+}
++abstract class AllocationStrategy <<control>> {
+	+{abstract} selectResources(task: Task, availableStaff: List, availableEquipment: List): List
+}
++enum TaskStatus {
+	 BLOCKED
+	 READY
+	 ACTIVE
+	 COMPLETED
+	 CANCELLED
+}
++enum IncidentType {
+	 BUILDING_COLLAPSE
+	 FIRE
+	 TRAFFIC_ACCIDENT
+	 HAZMAT_LEAK
+	 NATURAL_DISASTER
+}
++enum IncidentStatus {
+	 OPEN
+	 CLOSED
+	 CANCELLED
+}
++entity Incident {
+	- incidentId: int
+	- name: String
+	- type: IncidentType
+	- location: String
+	- status: IncidentStatus
+	- openedAt: LocalDateTime
+	- closedAt: LocalDateTime
+	- cancelledAt: LocalDateTime
+	+addTask(task: Task): void
+	+closeIncident(transactionToken: String): void
+	+cancelIncident(): void
+	+areAllTasksFinal(): boolean
+	+getCompletionProgress(): double
+	+getElapsedMinutes(): long
+}
++enum EquipmentType {
+	 AMBULANCE
+	 FIRE_TRUCK
+	 BULLDOZER
+	 DECONTAMINATION_TENT
+	 GENERATOR
+}
++enum ExceptionalAvailability {
+	 SICK_LEAVE
+	 VACATION
+	 NONE
+}
++enum StaffRole {
+	 MEDIC
+	 HEAVY_MACHINERY_OPERATOR
+	 FIREFIGHTER
+	 HAZMAT_SPECIALIST
+	 RESCUER
+	 FIELD_COMMANDER
+}
++entity Equipment {
+	- type: EquipmentType
+	- version: int
+	- engineHours: int
+	- lastStatusUpdate: LocalDateTime
+	+markOutOfService(): void
+	+returnToService(): void
+}
++entity StaffMember {
+	- fullName: String
+	- role: StaffRole
+	- exceptionalAvailability: ExceptionalAvailability
+	+isReservable(): boolean
+}
++class ResourceManagerController <<control>> {
+	+addStaffMember(name: String, role: StaffRole, stationId: int): void
+	+addEquipment(type: EquipmentType, stationId: int): void
+	+removeResource(resourceId: int): void
+	+updateMaintenanceStatus(equipmentId: int, status: ResourceStatus): void
+	+transferEquipment(equipmentId: int, newStationId: int): void
+	+updateExceptionalAvailability(staffId: int, availability: ExceptionalAvailability): void
+	+getAvailableStaff(role: StaffRole): List
+	+getAvailableEquipment(type: EquipmentType): List
+	+getPersonnelPool(): List
+	+getEquipmentPool(): List
+	+reportEquipmentMalfunction(equipmentId: int, reporterId: int): void
+}
++enum ResourceStatus {
+	 AVAILABLE
+	 RESERVED
+	 NOT_AVAILABLE
+	 OUT_OF_SERVICE
+}
++abstract class Resource <<entity>> {
+	- resourceId: int
+	- currentStationId: int
+	- status: ResourceStatus
+	+reserve(): void
+	+release(): void
+	+updateLocation(stationId: int): void
+	+isAvailable(): boolean
+}
++enum ReadyStatus {
+	 AVAILABLE
+	 NOT_AVAILABLE
+}
++enum UserRole {
+	 SYSTEM_ADMIN
+
+	 LOGISTICS_OFFICER
+
+	 DISPATCHER
+
+	 FIELD_COMMANDER
+
+	 OPERATIONAL_CREW
+}
++class ServerUserManagementController <<control>> {
+	+createUser(username: String, password: String, role: UserRole): UserAccount
+	+assignRole(userId: int, role: UserRole): void
+	+deactivateUser(userId: int): void
+	+resetPassword(userId: int, newPassword: String): void
+	+changeUsername(userId: int, newUsername: String): void
+	+getAllUsers(): List
+	+getUserByUsername(username: String): UserAccount
+}
++entity Task {
+	- taskId: int
+	- name: String
+	- estimatedMinutes: int
+	- status: TaskStatus
+	- requiredStaffRoles: Map
+	- requiredEquipmentTypes: Map
+	- startedAt: LocalDateTime
+	- completedAt: LocalDateTime
+	- consumablesCost: double
+	+addDependency(prerequisiteTask: Task): void
+	+removeDependency(prerequisiteTask: Task): void
+	+hasCycle(candidateTask: Task): boolean
+	+arePrerequisitesCompleted(): boolean
+	+complete(): void
+	+cancel(): void
+	+isOverdue(): boolean
+}
++entity Shift {
+	- startTime: LocalDateTime
+	- endTime: LocalDateTime
+	- readinessStatus: ReadyStatus
+	+reportReadiness(status: ReadyStatus): void
+}
++entity UserAccount {
+	- userId: int
+	- username: String
+	- passwordHash: String
+	- role: UserRole
+	- isActive: boolean
+}
+note "Only DISPATCHER can get all open incidents (getOpenEvents); a FIELD_COMMANDER gets only getOpenEventsForCommander." as note_kAl4skWAUAAACxUx
+note "All business logic is on the server and independent of JavaFX; a future web or mobile client only needs to send the same Message types." as note_WqmAskWAUAAACxQd
+note "calculateCost(): staff hours from Reservation reservedAt/releasedAt, engine hours from Equipment.engineHours, consumables from the sum of Task.consumablesCost" as note_WFLPMkWAUAAACxMO
+note "On commit, the task moves from READY to ACTIVE" as note_t9I3MkWAUAAACxKV
+note "addTask() creates the task as BLOCKED if it has an open prerequisite, otherwise READY. removeDependency() moves the task to READY when no open prerequisites remain. cancelTask() is allowed only from a non-final state, and it also cancels every dependent task (directly or indirectly) that isn't final and releases its resources." as note_FI1XMkWAUAAACxJX
+note "StaffMember uses AVAILABLE, RESERVED, NOT_AVAILABLE. Equipment uses AVAILABLE, RESERVED, OUT_OF_SERVICE. A maintenance update accepts only OUT_OF_SERVICE or AVAILABLE" as note_mY4XMkWAUAAACxIs
+note "Only SYSTEM_ADMIN can view and generate reports." as note__TjnMkWAUAAACxIb
+note "Only DISPATCHER can reserve resources (manual or automatic) and assign a replacement item." as note_ZlVHMkWAUAAACxHB
+note "Only DISPATCHER can build task trees (add tasks, define packages, add/remove dependencies)." as note_BkCHMkWAUAAACxEa
+note "Connects to the external MySQL database via JDBC; the single source of truth for all data." as note_YepG0kWGAqCIZBmv
+note "CrisisSyncClient extends ObservableClient; the client controllers observe it, and handleResponse() updates the screen whenever the server pushes a change." as note_sIHk0kWGAqCIZBec
+note "commander.role must be FIELD_COMMANDER" as note_DQwQ0kWGAqCIZBJg
+note "Only SYSTEM_ADMIN can start the data import, from inside the system." as note_zHgjEkWGAqCIaSyx
+note "Strategy pattern: TaskResourceAllocationManager delegates resource selection to an AllocationStrategy chosen by the dispatcher's criterion. NearestLocationStrategy and FastestAvailabilityStrategy are interchangeable; a new criterion = one new subclass. On conflict the manager retries the next best candidate, up to 2 times." as note_rFypEkWGAqCIaSmB
+note "Only SYSTEM_ADMIN views the history; it is read-only" as note_1FpuEkWGAqCIaScN
+note "completeTask() also moves every dependent task whose prerequisites are all COMPLETED from BLOCKED to READY" as note_8aBmEkWGAqCIaSWJ
+note "Adapter pattern: simulates the national billing system; returns APPROVED with a transaction token , or REJECTED when simulateRejection is true" as note_jUg6EkWGAqCIaSSP
+note "Only OPERATIONAL_CREW or FIELD_COMMANDER can report a malfunction, during an ACTIVE task; the item becomes OUT_OF_SERVICE.\nThe server pushes the change to the dispatcher, who must assign a replacement item (replaceFaultyEquipment)." as note_R088EkWGAqCIaSJQ
+note "Atomic JDBC transaction: SELECT ... FOR UPDATE, check AVAILABLE, UPDATE to RESERVED and commit; rollback& return CONFLICT if taken. Prototype uses optimistic locking ( WHERE version = ?).\n\n " as note_ETH74kWGAqCIaR41
+note "only OPERATIONAL_CREW can report a shift start/end and set readinessStatus(AVAILABLE or NOT_AVAILABLE)." as note_r8WujEWGAqAOCg_r
+note "implements Serializable,so OCSF can send it over TCP/IP. The only link between client and server classes" as note_jMZ_4kWGAqCIaRcC
+note "only SYSTEM_ADMIN can manage all the users." as note_lCzWjEWGAqAOCg65
+note "Every request is checked with ServerLoginController.isAuthorized(client,requiredRole) before it is routed." as note__HTs4kWGAqCIaRGb
+note "client and server communicate via TCP/IP protocol using OCSF\n " as note_V5CivEWGAqAOChIq
+note "Client startup controller: opens the main window and loads the login screen." as note_3YYO7EWAUbgeLQsV
+note "only DISPATCHER can close an incident after all its tasks are COMPLETED/CANCELLED and BillingAdapter returns a valid transaction token" as note_KSy_TEWGAqAOCh1d
+note "only user with role == DISPATCHER can cancel tasks" as note_q5liTEWGAqAOChqE
+note "Assigned FieldCommander(UserAccount) views and completes the task" as note_V0rkTEWGAqAOChnc
+note "Tasks form a DAG (directed acyclic graph) . Dependencies can be changed only while Task.status == BLOCKED." as note_9Xb4TEWGAqAOChlA
+note "only user with role == DISPATCHER can open , close, or cancel an incident" as note_Kk2gTEWGAqAOCheZ
+note "when UserAccount.role == FIELD_COMMANDER the account is linked 1 to 1 to a StaffMember resource so it can be reserved for tasks while continuing to operate in the system" as note_LlVjjEWGAqAOChRo
+note "only LOGISTICS_OFFICER can invoke ResourceManager operations (manage pool, update maintenance, transfer equipment, set availability)." as note_q3t1jEWGAqAOChKn
+ServerUserManagementController "1" -- "0..*" UserAccount : manages
+Shift "0..*" -- "1" UserAccount : reports
+ServerCrewController .. note_r8WujEWGAqAOCg_r
+ServerUserManagementController .. note_lCzWjEWGAqAOCg65
+note_q3t1jEWGAqAOChKn .. ResourceManagerController
+StaffMember "0..1" -- "0..1" UserAccount : is also
+Resource <|-- StaffMember : {Disjoint, Complete}
+Resource <|-- Equipment : {Disjoint, Complete}
+is_also .. note_LlVjjEWGAqAOChRo
+Incident "1" *-- "0..*" Task : contains
+Task "*" -- "*" Task : depends on
+depends_on .. note_9Xb4TEWGAqAOChlA
+Task "0..1" -- "0..*" Resource : has
+Incident "1" *-- "0..1" IncidentCost : has billing
+AuditLogEntry "*" -- "1" UserAccount : performed by
+Application_ <|-- ClientApplicationLauncher : extends
+ClientApplicationLauncher "1" -- "1" LoginScreen : launches
+ClientApplicationLauncher .. note_3YYO7EWAUbgeLQsV
+BaseScreen <|-- RoleScreen : extends
+BaseScreen <|-- LoginScreen : extends
+RoleScreen <|-- AdminScreen : is a
+RoleScreen <|-- FieldCommanderScreen : is a
+RoleScreen <|-- DispatcherScreen : is a
+RoleScreen <|-- OperationalCrewScreen : is a
+BaseScreen <|-- SecondaryScreen : extends
+SecondaryScreen <|-- EventStatusScreen : is a
+SecondaryScreen <|-- ReportsScreen : is a
+LoginScreen "1" -- "1" ClientLoginController : sends requests to
+RoleScreen "1" -- "1" ClientLoginController : sends requests to
+AdminScreen "1" -- "1" ClientUserManagementController : sends requests to
+ClientControl <|-- ClientUserManagementController
+ClientControl <|-- ClientResourceController
+OperationalCrewScreen "1" -- "1" ClientResourceController : sends requests to
+FieldCommanderScreen "1" -- "1" ClientResourceController : sends requests to
+LogisticsOfficerScreen "1" -- "1" ClientResourceController : sends requests to
+RoleScreen <|-- LogisticsOfficerScreen : is a
+ClientControl <|-- ClientEventController
+ClientControl <|-- ClientTaskController
+DispatcherScreen "1" -- "1" ClientEventController : sends requests to
+EventStatusScreen "1" -- "1" ClientEventController : sends requests to
+FieldCommanderScreen "1" -- "1" ClientEventController : sends requests to
+DispatcherScreen "1" -- "1" ClientTaskController : sends requests to
+EventStatusScreen "1" -- "1" ClientTaskController : sends requests to
+FieldCommanderScreen "1" -- "1" ClientTaskController : sends requests to
+OperationalCrewScreen "1" -- "1" ClientTaskController : sends requests to
+ClientControl <|-- ClientReportsController
+ClientControl <|-- ClientCrewController
+ReportsScreen "1" -- "1" ClientReportsController : sends requests to
+AdminScreen "1" -- "1" ClientReportsController : sends requests to
+OperationalCrewScreen "1" -- "1" ClientCrewController : sends requests to
+ClientControl "*" -- "1" CrisisSyncClient : sends via
+note_V5CivEWGAqAOChIq .. ocsf
+AbstractServer <|-- CrisisSyncServer
+CrisisSyncServer "1" -- "1" RequestRouter : delegates to
+RequestRouter "1" -- "1" ServerLoginController : routes to
+ResourceManagerController "1" -- "1" RequestRouter : routes to
+RequestRouter "1" -- "1" IncidentManagerController : routes to
+RequestRouter "1" -- "1" TaskManagerController : routes to
+RequestRouter "1" -- "1" TaskResourceAllocationManager : routes to
+RequestRouter "1" -- "1" ReportGenerationController : routes to
+RequestRouter "1" -- "1" ServerCrewController : routes to
+RequestRouter "1" -- "1" AuditLogManagerController : routes to
+TaskResourceAllocationManager "1" -- "1..*" AllocationStrategy : uses
+AllocationStrategy <|-- NearestLocationStrategy
+AllocationStrategy <|-- FastestAvailabilityStrategy
+IncidentManagerController "1" -- "1" BillingAdapter : settles via
+RequestRouter "1" -- "1" DataImportController : routes to
+DataImportController "1" -- "1..*" DataImporter : uses
+DataImporter <|-- CsvDataImporter
+UserAccount "1" -- "0..*" Incident : opened
+note_Kk2gTEWGAqAOCheZ .. IncidentManagerController
+TaskManagerController .. note_q5liTEWGAqAOChqE
+TaskManagerController .. note_V0rkTEWGAqAOChnc
+RequestRouter .. note__HTs4kWGAqCIaRGb
+IncidentManagerController .. note_KSy_TEWGAqAOCh1d
+Resource "0..*" -- "1" ResourceManagerController : manages
+AbstractClient <|-- ObservableClient
+ObservableClient <|-- CrisisSyncClient
+ConnectionToClient "0..*" -- "1" AbstractServer : manages
+CrisisSyncServer "1" -- "1" ServerMonitorScreen : updates
+Message .. note_jMZ_4kWGAqCIaRcC
+CrisisSyncClient "1" -- "*" Message : sends
+CrisisSyncServer "1" -- "*" Message : receives
+UserDAO "*" -- "1" DBConnector : uses
+ResourceDAO "*" -- "1" DBConnector : uses
+IncidentDAO "*" -- "1" DBConnector : uses
+TaskDAO "*" -- "1" DBConnector : uses
+ReportDAO "*" -- "1" DBConnector : uses
+AuditLogDAO "*" -- "1" DBConnector : uses
+ServerLoginController "1" -- "1" UserDAO : reads
+UserDAO "1" -- "1" ServerUserManagementController : persists with
+ServerCrewController "1" -- "1" UserDAO : persists with
+DataImportController "1" -- "1" UserDAO : inserts with
+ResourceManagerController "1" -- "1" ResourceDAO : persists with
+TaskResourceAllocationManager "1" -- "1" ResourceDAO : locks with
+DataImportController "1" -- "1" ResourceDAO : inserts with
+IncidentManagerController "1" -- "1" IncidentDAO : persists with
+TaskManagerController "1" -- "1" TaskDAO : persists with
+AuditLogManagerController "1" -- "1" AuditLogDAO : persists with
+ReportGenerationController "1" -- "1" ReportDAO : queries
+ResourceDAO .. note_ETH74kWGAqCIaR41
+ServerLoginController "1" -- "0..*" UserAccount : authenticates
+RequestRouter "1" -- "1" ServerUserManagementController : routes to
+ServerCrewController "1" -- "0..*" Shift : records
+ResourceManagerController .. note_R088EkWGAqCIaSJQ
+IncidentManagerController "1" -- "0..*" Incident : manages
+TaskManagerController "1" -- "1" IncidentManagerController : cancels tasks via
+IncidentManagerController "1" -- "1" AuditLogManagerController : logs via
+BillingAdapter <|-- MockBillingAdapter
+MockBillingAdapter .. note_jUg6EkWGAqCIaSSP
+TaskManagerController .. note_8aBmEkWGAqCIaSWJ
+TaskManagerController "1" -- "0..*" Task : manages
+TaskManagerController "1" -- "1" TaskResourceAllocationManager : releases resources via
+TaskManagerController "1" -- "1" AuditLogManagerController : logs via
+AuditLogManagerController "1" -- "0..*" AuditLogEntry : records
+AuditLogEntry "0..*" -- "0..1" Incident : about
+AuditLogManagerController .. note_1FpuEkWGAqCIaScN
+Task "1" -- "0..*" Reservation : records
+Resource "1" -- "0..*" Reservation : of
+TaskResourceAllocationManager "1" -- "0..*" Reservation : creates
+AllocationStrategy .. note_rFypEkWGAqCIaSmB
+Report <|-- SlaReport
+Report <|-- UtilizationReport
+ReportGenerationController "1" -- "0..*" Report : generates
+DataImporter <|-- JsonDataImporter
+DataImporter <|-- SqlScriptDataImporter
+note_zHgjEkWGAqCIaSyx .. DataImportController
+Task "0..*" -- "1" StaffMember : commanded by
+note_DQwQ0kWGAqCIZBJg .. Task
+ClientControl <|-- ClientLoginController
+note_sIHk0kWGAqCIZBec .. CrisisSyncClient
+DBConnector .. note_YepG0kWGAqCIZBmv
+TaskManagerController .. note_BkCHMkWAUAAACxEa
+note_ZlVHMkWAUAAACxHB .. TaskResourceAllocationManager
+note__TjnMkWAUAAACxIb .. ReportGenerationController
+ResourceStatus .. note_mY4XMkWAUAAACxIs
+TaskManagerController .. note_FI1XMkWAUAAACxJX
+ResourceDAO .. note_t9I3MkWAUAAACxKV
+IncidentManagerController .. note_WFLPMkWAUAAACxMO
+AuditLogManagerController "1" -- "1" ResourceManagerController : logs via
+TaskResourceAllocationManager "1" -- "1" AuditLogManagerController : logs via
+RequestRouter .. note_WqmAskWAUAAACxQd
+IncidentManagerController .. note_kAl4skWAUAAACxUx
+@enduml
