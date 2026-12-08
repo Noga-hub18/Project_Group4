@@ -1,0 +1,265 @@
+@startuml
+actor "Dispatcher 1" as D1
+actor "Dispatcher 2" as D2
+actor "Field Commander" as FC
+boundary ":EventStatusScreen" as UI
+control ":ClientTaskController" as CTC
+control ":CrisisSyncClient" as CL
+participant "client : ConnectionToClient" as CONN
+control ":CrisisSyncServer" as SRV
+boundary ":ServerMonitorScreen" as MON
+control ":RequestRouter" as RT
+control ":TaskResourceAllocationManager" as TRAM
+control ":TaskManagerController" as TMC
+control ":AuditLogManagerController" as AUD
+participant ":ResourceDAO" as RDAO
+participant ":TaskDAO" as TDAO
+entity "task : Task" as TASK
+entity "dependent : Task" as DEP
+entity "resource : Resource" as RES
+entity "res : Reservation" as RSV
+
+par two dispatchers reserve the same resource at the same time
+D1 -> UI : onManualReservationClicked()
+else
+D2 -> UI : onManualReservationClicked()
+end
+activate UI
+UI -> CTC : reserveManually(taskId, resourceIds)
+activate CTC
+CTC -> CL : sendToServer(msg)
+activate CL
+CL -> SRV : handleMessageFromClient(msg, client)
+deactivate CL
+deactivate CTC
+deactivate UI
+activate SRV
+SRV -> RT : route(msg, client)
+activate RT
+RT -> TRAM : reserveResourcesManually(taskId, resourceIds)
+activate TRAM
+TRAM -> TDAO : findById(taskId)
+activate TDAO
+TDAO --> TRAM : task
+deactivate TDAO
+TRAM -> TASK : arePrerequisitesCompleted()
+activate TASK
+TASK --> TRAM : true
+deactivate TASK
+TRAM -> RDAO : reservePackageAtomically(taskId, resourceIds)
+activate RDAO
+deactivate RDAO
+
+alt first transaction: lock acquired and all resources available
+RDAO --> TRAM : true (COMMIT)
+loop for each reserved resource
+TRAM -> RES : reserve()
+activate RES
+deactivate RES
+end
+create RSV
+TRAM --> RSV : <<create>>
+TRAM -> TDAO : updateStatus(taskId, status)
+activate TDAO
+deactivate TDAO
+TRAM -> AUD : logAction(performedBy, entityType, entityId, action, oldValue, newValue)
+activate AUD
+deactivate AUD
+TRAM --> RT : SUCCESS
+RT --> SRV : SUCCESS
+SRV -> MON : appendLog(line)
+activate MON
+deactivate MON
+SRV -> SRV : sendToEventSubscribers(eventId, msg)
+SRV -> CL : handleMessageFromServer(msg)
+activate CL
+CL -> CTC : handleResponse(msg)
+activate CTC
+CTC -> UI : refreshStatus(incident)
+activate UI
+deactivate UI
+CTC -> UI : showMessage(message, isError)
+activate UI
+deactivate UI
+deactivate CTC
+deactivate CL
+else second transaction: resource already reserved by the first one
+RDAO --> TRAM : false (ROLLBACK)
+TRAM --> RT : CONFLICT
+RT --> SRV : CONFLICT
+SRV -> MON : appendLog(line)
+activate MON
+deactivate MON
+SRV -> CONN : sendToClient(msg)
+activate CONN
+CONN -> CL : handleMessageFromServer(msg)
+activate CL
+CL -> CTC : handleResponse(msg)
+activate CTC
+CTC -> UI : showMessage(message, isError)
+activate UI
+deactivate UI
+CTC -> UI : refreshStatus(incident)
+activate UI
+deactivate UI
+deactivate CTC
+deactivate CL
+deactivate CONN
+end
+deactivate TRAM
+deactivate RT
+deactivate SRV
+
+alt dispatcher cancels task
+D1 -> UI : onCancelTaskClicked()
+activate UI
+UI -> CTC : cancelTask(taskId)
+activate CTC
+CTC -> CL : sendToServer(msg)
+activate CL
+CL -> SRV : handleMessageFromClient(msg, client)
+deactivate CL
+deactivate CTC
+deactivate UI
+activate SRV
+SRV -> RT : route(msg, client)
+activate RT
+RT -> TMC : getCancellationImpact(taskId)
+activate TMC
+TMC --> RT : affectedTasks
+deactivate TMC
+RT --> SRV : affectedTasks
+deactivate RT
+SRV -> CONN : sendToClient(msg)
+activate CONN
+CONN -> CL : handleMessageFromServer(msg)
+activate CL
+CL -> CTC : handleResponse(msg)
+activate CTC
+CTC -> UI : confirmCancellation(affectedTasks)
+activate UI
+deactivate UI
+deactivate CTC
+deactivate CL
+deactivate CONN
+deactivate SRV
+opt dispatcher confirms cancellation
+UI --> CTC : confirmed
+activate CTC
+CTC -> CL : sendToServer(msg)
+activate CL
+CL -> SRV : handleMessageFromClient(msg, client)
+deactivate CL
+deactivate CTC
+activate SRV
+SRV -> RT : route(msg, client)
+activate RT
+RT -> TMC : cancelTask(taskId)
+activate TMC
+loop for the task and each dependent non-final task
+TMC -> TASK : cancel()
+activate TASK
+deactivate TASK
+TMC -> TDAO : updateStatus(taskId, status)
+activate TDAO
+deactivate TDAO
+TMC -> TRAM : releaseTaskResources(taskId)
+activate TRAM
+TRAM -> RDAO : releaseByTask(taskId)
+activate RDAO
+deactivate RDAO
+TRAM -> RES : release()
+activate RES
+deactivate RES
+deactivate TRAM
+end
+TMC -> AUD : logAction(performedBy, entityType, entityId, action, oldValue, newValue)
+activate AUD
+deactivate AUD
+TMC --> RT : done
+deactivate TMC
+RT --> SRV : done
+deactivate RT
+SRV -> SRV : sendToEventSubscribers(eventId, msg)
+SRV -> CL : handleMessageFromServer(msg)
+activate CL
+CL -> CTC : handleResponse(msg)
+activate CTC
+CTC -> UI : refreshStatus(incident)
+activate UI
+deactivate UI
+deactivate CTC
+deactivate CL
+deactivate SRV
+end
+else field commander reports task completion
+FC -> UI : onReportTaskCompletionClicked()
+activate UI
+UI -> CTC : reportTaskCompletion(taskId)
+activate CTC
+CTC -> CL : sendToServer(msg)
+activate CL
+CL -> SRV : handleMessageFromClient(msg, client)
+deactivate CL
+deactivate CTC
+deactivate UI
+activate SRV
+SRV -> RT : route(msg, client)
+activate RT
+RT -> TMC : completeTask(taskId, reportedBy)
+activate TMC
+TMC -> TDAO : findById(taskId)
+activate TDAO
+TDAO --> TMC : task
+deactivate TDAO
+TMC -> TASK : complete()
+activate TASK
+deactivate TASK
+TMC -> TDAO : updateStatus(taskId, status)
+activate TDAO
+deactivate TDAO
+TMC -> TRAM : releaseTaskResources(taskId)
+activate TRAM
+TRAM -> RDAO : releaseByTask(taskId)
+activate RDAO
+deactivate RDAO
+loop for each released resource
+TRAM -> RES : release()
+activate RES
+deactivate RES
+end
+deactivate TRAM
+loop for each dependent task
+TMC -> DEP : arePrerequisitesCompleted()
+activate DEP
+DEP --> TMC : completed
+deactivate DEP
+opt all prerequisites completed
+TMC -> TDAO : updateStatus(taskId, status)
+activate TDAO
+deactivate TDAO
+end
+end
+TMC -> AUD : logAction(performedBy, entityType, entityId, action, oldValue, newValue)
+activate AUD
+deactivate AUD
+TMC --> RT : true
+deactivate TMC
+RT --> SRV : true
+deactivate RT
+SRV -> SRV : sendToEventSubscribers(eventId, msg)
+SRV -> CL : handleMessageFromServer(msg)
+activate CL
+CL -> CTC : handleResponse(msg)
+activate CTC
+CTC -> UI : refreshStatus(incident)
+activate UI
+deactivate UI
+CTC -> UI : showMessage(message, isError)
+activate UI
+deactivate UI
+deactivate CTC
+deactivate CL
+deactivate SRV
+end
+@enduml
