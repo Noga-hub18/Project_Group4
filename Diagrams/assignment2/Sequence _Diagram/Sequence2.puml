@@ -1,0 +1,192 @@
+@startuml
+title Sequence 2: Generate and View SLA Reports (ECB)
+
+autonumber
+skinparam style strictuml
+skinparam sequenceMessageAlign center
+
+actor "admin : System Admin" as admin
+boundary "adminScreen : AdminScreen" as adminScreen
+boundary "reportsScreen : ReportsScreen" as reportsScreen
+control "clientReportsCtrl : ClientReportsController" as clientReportsCtrl
+control "crisisClient : CrisisSyncClient" as crisisClient
+control "crisisServer : CrisisSyncServer" as crisisServer
+control "router : RequestRouter" as router
+control "loginCtrl : ServerLoginController" as loginCtrl
+control "reportGenCtrl : ReportGenerationController" as reportGenCtrl
+control "reportDAO : ReportDAO" as reportDAO
+entity "slaReport : Report" as slaReport
+entity "monthlyReport : Report" as monthlyReport
+
+== Open Reports Screen & Load Existing Reports ==
+
+admin -> adminScreen : onOpenReportsClicked()
+activate adminScreen
+
+create reportsScreen
+adminScreen -> reportsScreen : <<create>>
+activate reportsScreen
+deactivate adminScreen
+
+reportsScreen -> clientReportsCtrl : getGeneratedReports()
+activate clientReportsCtrl
+
+clientReportsCtrl -> crisisClient : sendToServer(msg)
+activate crisisClient
+
+crisisClient -> crisisServer : handleMessageFromClient(msg, client)
+activate crisisServer
+
+crisisServer -> router : route(msg, client)
+activate router
+
+router -> loginCtrl : isAuthorized(client, UserRole.SYSTEM_ADMIN)
+activate loginCtrl
+loginCtrl --> router : true
+deactivate loginCtrl
+
+router -> reportGenCtrl : getGeneratedReports()
+activate reportGenCtrl
+
+reportGenCtrl -> reportDAO : findAll()
+activate reportDAO
+reportDAO --> reportGenCtrl : reports : List<Report>
+deactivate reportDAO
+
+reportGenCtrl --> router : reports : List<Report>
+deactivate reportGenCtrl
+
+router --> crisisServer : responseMsg
+deactivate router
+
+crisisServer --> crisisClient : handleMessageFromServer(responseMsg)
+deactivate crisisServer
+
+crisisClient -> clientReportsCtrl : handleResponse(responseMsg)
+deactivate crisisClient
+
+clientReportsCtrl --> reportsScreen : reports : List<Report> [via Observer]
+deactivate clientReportsCtrl
+
+== View or Generate SLA Reports for Different Months ==
+
+loop for each selected month
+    alt View Existing SLA Report
+        admin -> reportsScreen : onViewReportClicked()
+        reportsScreen -> clientReportsCtrl : getReportById(reportId)
+        activate clientReportsCtrl
+
+        clientReportsCtrl -> crisisClient : sendToServer(msg)
+        activate crisisClient
+
+        crisisClient -> crisisServer : handleMessageFromClient(msg, client)
+        activate crisisServer
+
+        crisisServer -> router : route(msg, client)
+        activate router
+
+        router -> loginCtrl : isAuthorized(client, UserRole.SYSTEM_ADMIN)
+        activate loginCtrl
+        loginCtrl --> router : true
+        deactivate loginCtrl
+
+        router -> reportGenCtrl : getReport(reportId)
+        activate reportGenCtrl
+
+        reportGenCtrl -> reportDAO : findById(reportId)
+        activate reportDAO
+        reportDAO --> reportGenCtrl : report : Report
+        deactivate reportDAO
+
+        reportGenCtrl --> router : report : Report
+        deactivate reportGenCtrl
+
+        router --> crisisServer : responseMsg
+        deactivate router
+
+        crisisServer --> crisisClient : handleMessageFromServer(responseMsg)
+        deactivate crisisServer
+
+        crisisClient -> clientReportsCtrl : handleResponse(responseMsg)
+        deactivate crisisClient
+
+        clientReportsCtrl -> reportsScreen : displayReport(report) [via Observer]
+        deactivate clientReportsCtrl
+
+    else Generate On-Demand SLA Report for Past Month
+        admin -> reportsScreen : onGenerateOnDemandClicked()
+        reportsScreen -> clientReportsCtrl : generateOnDemandReport(ReportType.SLA_COMPLIANCE, month)
+        activate clientReportsCtrl
+
+        clientReportsCtrl -> crisisClient : sendToServer(msg)
+        activate crisisClient
+
+        crisisClient -> crisisServer : handleMessageFromClient(msg, client)
+        activate crisisServer
+
+        crisisServer -> router : route(msg, client)
+        activate router
+
+        router -> loginCtrl : isAuthorized(client, UserRole.SYSTEM_ADMIN)
+        activate loginCtrl
+        loginCtrl --> router : true
+        deactivate loginCtrl
+
+        router -> reportGenCtrl : generateReport(ReportType.SLA_COMPLIANCE, month)
+        activate reportGenCtrl
+
+        reportGenCtrl -> reportDAO : averageCloseTimeByType(month)
+        activate reportDAO
+        reportDAO --> reportGenCtrl : slaData : Map
+        deactivate reportDAO
+
+        create slaReport
+        reportGenCtrl -> slaReport : <<create>>
+
+        reportGenCtrl -> reportDAO : save(slaReport)
+        activate reportDAO
+        deactivate reportDAO
+
+        reportGenCtrl --> router : slaReport : Report
+        deactivate reportGenCtrl
+
+        router --> crisisServer : responseMsg
+        deactivate router
+
+        crisisServer --> crisisClient : handleMessageFromServer(responseMsg)
+        deactivate crisisServer
+
+        crisisClient -> clientReportsCtrl : handleResponse(responseMsg)
+        deactivate crisisClient
+
+        clientReportsCtrl -> reportsScreen : displayReport(slaReport) [via Observer]
+        deactivate clientReportsCtrl
+    end
+end
+
+== Automatic End-of-Month Generation ==
+
+opt End of Month Scheduled Trigger
+    reportGenCtrl -> reportGenCtrl : scheduleMonthlyGeneration()
+    activate reportGenCtrl
+
+    reportGenCtrl -> reportGenCtrl : generateMonthlyReports(month)
+    reportGenCtrl -> reportGenCtrl : generateReport(ReportType.SLA_COMPLIANCE, month)
+
+    reportGenCtrl -> reportDAO : averageCloseTimeByType(month)
+    activate reportDAO
+    reportDAO --> reportGenCtrl : slaData : Map
+    deactivate reportDAO
+
+    create monthlyReport
+    reportGenCtrl -> monthlyReport : <<create>>
+
+    reportGenCtrl -> reportDAO : save(monthlyReport)
+    activate reportDAO
+    deactivate reportDAO
+
+    deactivate reportGenCtrl
+end
+
+deactivate reportsScreen
+@enduml
