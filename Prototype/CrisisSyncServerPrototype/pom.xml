@@ -13,6 +13,7 @@
         <module>server</module>
         <module>test-client</module>
         <module>ocsf</module>
+        <module>client</module>
     </modules>
 
     <properties>
