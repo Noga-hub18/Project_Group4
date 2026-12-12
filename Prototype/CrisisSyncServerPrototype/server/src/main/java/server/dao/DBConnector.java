@@ -12,7 +12,7 @@ public class DBConnector {
     private static final String USER     = "root";
     // Set once when the server starts, then used by every connection.
 
-    //TODO make sure this is not hardcoded in production, but read from a config file or environment variable.
+    // Not hard-coded: the server asks for it at startup (ServerApplication).
     private static String PASSWORD       = null ;
 
     // Saves the DB password. Called once at server startup.

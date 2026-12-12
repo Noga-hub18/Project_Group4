@@ -27,7 +27,8 @@ public enum MessageType {
         GENERATE_REPORT,
         TASK_UPDATED,
         RESOURCE_UPDATED,
-    //TODO add UPDATE_ROSOURCE to class diagram
+    // Prototype: update one equipment item (status / station) with optimistic locking.
+    // The server answers the sender with UPDATE_RESOURCE and broadcasts RESOURCE_UPDATED to all.
         UPDATE_RESOURCE,
         CONFLICT,
         ERROR,

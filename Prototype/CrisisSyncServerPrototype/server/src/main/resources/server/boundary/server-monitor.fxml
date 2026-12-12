@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.control.ListView?>
+<?import javafx.scene.control.TableColumn?>
+<?import javafx.scene.control.TableView?>
+<?import javafx.scene.layout.BorderPane?>
+<?import javafx.scene.layout.HBox?>
+<?import javafx.scene.layout.Region?>
+<?import javafx.scene.layout.VBox?>
+<?import javafx.scene.shape.Circle?>
+
+<!-- Server monitor: live connected clients + Concurrency & Audit Log. -->
+<BorderPane styleClass="app-root" stylesheets="@theme.css"
+            prefWidth="1100" prefHeight="760"
+            xmlns="http://javafx.com/javafx/21"
+            xmlns:fx="http://javafx.com/fxml/1"
+            fx:controller="server.boundary.ServerMonitorScreen">
+
+    <!-- Header + stat tiles -->
+    <top>
+        <VBox spacing="18">
+            <padding><Insets top="22" right="26" bottom="6" left="26"/></padding>
+
+            <HBox spacing="14" alignment="CENTER_LEFT">
+                <Label text="CS" styleClass="logo"/>
+                <VBox spacing="2">
+                    <Label text="Server Monitor" styleClass="app-title"/>
+                    <Label text="CrisisSync central server  ·  OCSF + MySQL" styleClass="app-subtitle"/>
+                </VBox>
+                <Region HBox.hgrow="ALWAYS"/>
+                <!-- Where the clients should connect: port and this computer's IP addresses -->
+                <Label fx:id="serverInfoLabel" text="Starting..." styleClass="chip"/>
+                <HBox styleClass="live-chip" spacing="8" alignment="CENTER">
+                    <Circle fx:id="liveDot" radius="5" styleClass="live-dot"/>
+                    <Label text="LIVE" styleClass="live-text"/>
+                </HBox>
+            </HBox>
+
+            <HBox spacing="14">
+                <VBox styleClass="stat,stat-clients" spacing="2" HBox.hgrow="ALWAYS">
+                    <Label fx:id="connectedCountLabel" text="0" styleClass="stat-value"/>
+                    <Label text="Connected clients" styleClass="stat-caption"/>
+                </VBox>
+                <VBox styleClass="stat,stat-reads" spacing="2" HBox.hgrow="ALWAYS">
+                    <Label fx:id="readsCountLabel" text="0" styleClass="stat-value"/>
+                    <Label text="Reads (SELECT)" styleClass="stat-caption"/>
+                </VBox>
+                <VBox styleClass="stat,stat-writes" spacing="2" HBox.hgrow="ALWAYS">
+                    <Label fx:id="writesCountLabel" text="0" styleClass="stat-value"/>
+                    <Label text="Updates won the lock" styleClass="stat-caption"/>
+                </VBox>
+                <VBox styleClass="stat,stat-conflicts" spacing="2" HBox.hgrow="ALWAYS">
+                    <Label fx:id="conflictsCountLabel" text="0" styleClass="stat-value"/>
+                    <Label text="Blocked by conflict" styleClass="stat-caption"/>
+                </VBox>
+            </HBox>
+        </VBox>
+    </top>
+
+    <center>
+        <VBox spacing="12">
+            <padding><Insets top="14" right="26" bottom="24" left="26"/></padding>
+
+            <Label text="Connected Clients" styleClass="section-title"/>
+            <TableView fx:id="clientsTable" prefHeight="210" minHeight="160">
+                <placeholder>
+                    <Label text="Waiting for clients to connect..."/>
+                </placeholder>
+                <columns>
+                    <TableColumn fx:id="clientColumn" text="#" prefWidth="70.0"/>
+                    <TableColumn fx:id="ipColumn" text="IP ADDRESS" prefWidth="220.0"/>
+                    <TableColumn fx:id="hostColumn" text="HOST NAME" prefWidth="320.0"/>
+                    <TableColumn fx:id="statusColumn" text="STATUS" prefWidth="180.0"/>
+                </columns>
+            </TableView>
+
+            <Label text="Concurrency &amp; Audit Log" styleClass="section-title">
+                <VBox.margin><Insets top="8"/></VBox.margin>
+            </Label>
+            <ListView fx:id="auditLogList" styleClass="log-view" VBox.vgrow="ALWAYS"/>
+        </VBox>
+    </center>
+</BorderPane>
