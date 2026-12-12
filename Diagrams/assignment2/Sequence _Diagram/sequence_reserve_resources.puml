@@ -70,7 +70,7 @@ RT --> SRV : SUCCESS
 SRV -> MON : appendLog(line)
 activate MON
 deactivate MON
-SRV -> SRV : sendToEventSubscribers(eventId, msg)
+SRV -> SRV : sendToAllClients(msg)
 SRV -> CL : handleMessageFromServer(msg)
 activate CL
 CL -> CTC : handleResponse(msg)
@@ -180,7 +180,7 @@ TMC --> RT : done
 deactivate TMC
 RT --> SRV : done
 deactivate RT
-SRV -> SRV : sendToEventSubscribers(eventId, msg)
+SRV -> SRV : sendToAllClients(msg)
 SRV -> CL : handleMessageFromServer(msg)
 activate CL
 CL -> CTC : handleResponse(msg)
@@ -247,7 +247,7 @@ TMC --> RT : true
 deactivate TMC
 RT --> SRV : true
 deactivate RT
-SRV -> SRV : sendToEventSubscribers(eventId, msg)
+SRV -> SRV : sendToAllClients(msg)
 SRV -> CL : handleMessageFromServer(msg)
 activate CL
 CL -> CTC : handleResponse(msg)
