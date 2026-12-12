@@ -68,8 +68,8 @@ public class ResourceDAO {
     public void delete(int resourceId) {
         throw new UnsupportedOperationException("Not implemented yet");
     }
-    //TODO: REMOVE updateStatus     and  updateStation from class diagram
-    // and add the update method instead
+    // Prototype update: one method changes status and/or station in a single UPDATE.
+    // (The full system keeps updateStatus / updateStation as in the class diagram.)
 
     // Optimistic locking: MySQL locks the row during this single UPDATE, so the version
 // check (WHERE version = ?) and the write happen together. If another client updated
