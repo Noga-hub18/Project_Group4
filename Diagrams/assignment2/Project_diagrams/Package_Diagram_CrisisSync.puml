@@ -1,0 +1,53 @@
+@startuml
+skinparam packageStyle folder
+top to bottom direction
+
+package "client.boundary" {
+}
+
+package "client.control" {
+}
+
+package "server.control" {
+}
+
+package "server.dao" {
+}
+
+package "common.entity" {
+}
+
+package "common.protocol" {
+}
+
+package "javafx" <<framework>> {
+}
+
+package "ocsf" <<framework>> {
+}
+
+package "jdbc" <<framework>> {
+}
+
+' Client Layer Dependencies
+"client.boundary" ..> "client.control" : <<import>>
+"client.boundary" ..> "javafx" : <<import>>
+"client.boundary" ..> "common.entity" : <<access>>
+
+"client.control" ..> "ocsf" : <<import>>
+"client.control" ..> "common.protocol" : <<import>>
+"client.control" ..> "common.entity" : <<import>>
+
+' Server Layer Dependencies
+"server.control" ..> "ocsf" : <<import>>
+"server.control" ..> "common.protocol" : <<import>>
+"server.control" ..> "common.entity" : <<import>>
+"server.control" ..> "server.dao" : <<import>>
+
+"server.dao" ..> "jdbc" : <<import>>
+"server.dao" ..> "common.entity" : <<import>>
+
+' Common Layer Dependencies
+"common.protocol" ..> "common.entity" : <<import>>
+
+@enduml

@@ -1,0 +1,103 @@
+@startuml
+title Process 1: Reserve Resource Package & Complete Task
+
+|Dispatcher|
+start
+:Select Task from Status Screen;
+
+|TaskManagerController|
+:Validate Task State;
+
+if () then ([Task is Ready])
+  |Dispatcher|
+  :Choose Reservation Mode;
+  if () then ([Manual])
+    :Select Resource Package;
+    |TaskResourceAllocationManager|
+    :Begin Transaction & Lock Resources;
+    :Check Resources Availability;
+    if () then ([All Available])
+      :Reserve & Commit Resources;
+    else ([Any Unavailable])
+      :Rollback Transaction;
+      |Dispatcher|
+      :Show Failure & Refresh Screen;
+      stop
+    endif
+  else ([Automatic])
+    |Dispatcher|
+    :Select Allocation Criterion;
+    |TaskResourceAllocationManager|
+    repeat
+      :Find Best Available Package;
+      if () then ([Candidate Found])
+        :Begin Transaction & Lock Resources;
+        :Check Resources Availability;
+        if () then ([All Available])
+          :Reserve & Commit Resources;
+        else ([Conflict / Unavailable])
+          :Rollback Transaction;
+        endif
+      else ([No Candidate Found])
+      endif
+    repeat while () is ([Conflict & Attempts <= 2]) not ([Reserved or Failed])
+
+    if () then ([Allocation Failed])
+      |Dispatcher|
+      :Show Failure & Refresh Screen;
+      stop
+    else ([Allocation Succeeded])
+    endif
+  endif
+else ([Task Not Ready])
+  :Reject Reservation;
+  |Dispatcher|
+  :Show Invalid State Error;
+  stop
+endif
+
+|TaskManagerController|
+:Set Task State to Active;
+
+fork
+  |AuditLogManagerController|
+  :Write Audit Log;
+fork again
+  |CrisisSyncServer|
+  :Send Update to Event Subscribers;
+end fork
+
+|Field Commander|
+:View Assigned Task;
+:Report Task Completion;
+
+|TaskManagerController|
+:Verify Commander & Task State;
+
+if () then ([Authorized & Active])
+  :Set Task State to Completed;
+else ([Unauthorized / Invalid])
+  :Reject Completion Report;
+  |Field Commander|
+  :Show Error Message;
+  stop
+endif
+
+fork
+  |TaskResourceAllocationManager|
+  :Release Resources to Available;
+fork again
+  |TaskManagerController|
+  :Promote Unblocked DAG Tasks;
+fork again
+  |AuditLogManagerController|
+  :Write Audit Log;
+end fork
+
+|CrisisSyncServer|
+:Send Update to Event Subscribers;
+
+|Field Commander|
+:Display Completion Confirmation;
+stop
+@enduml
