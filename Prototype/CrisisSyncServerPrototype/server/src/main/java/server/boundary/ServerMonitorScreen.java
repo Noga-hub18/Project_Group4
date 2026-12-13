@@ -135,11 +135,11 @@ public class ServerMonitorScreen implements ServerEventListener {
     @Override
     public void showClientConnected(int clientId, String ip, String host) {
         Platform.runLater(() -> {
-            // If a client reconnected from the same computer, turn its old row back to CONNECTED
+            // A reconnecting computer gets its old number back from the server,
+            // so its existing row simply turns back to CONNECTED.
             boolean reused = false;
             for (ClientRow row : clients) {
-                if (row.getIp().equals(ip) && "DISCONNECTED".equals(row.getStatus())) {
-                    row.setClientId(clientId);
+                if (row.getClientId() == clientId) {
                     row.setHostName(host);
                     row.setStatus("CONNECTED");
                     reused = true;

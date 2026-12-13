@@ -9,8 +9,10 @@ import server.boundary.ServerEventListener;
 import ocsf.server.ConnectionToClient;
 
 import java.io.IOException;
+import java.util.HashMap;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicInteger;
+import java.util.Map;
+import java.util.TreeSet;
 
 // The central CrisisSync server (OCSF). It is the only place that talks to the network:
 //  - receives every Message from a client,
@@ -29,8 +31,11 @@ public class CrisisSyncServer extends AbstractServer {
     private static final String INFO_IP = "ip";
     private static final String INFO_HOST = "host";
 
-    // Gives every connection its own number (Client #1, #2...), even on the same IP.
-    private final AtomicInteger nextClientId = new AtomicInteger(1);
+    // Client numbers (Client #1, #2...). Every connected client has its own number, even on
+    // the same IP. When a computer reconnects, it gets its old number back: the numbers of
+    // disconnected clients are kept per IP and reused (lowest first).
+    private int nextClientId = 1;
+    private final Map<String, TreeSet<Integer>> freeIdsByIp = new HashMap<>();
 
     private final RequestRouter router;
     private final ServerEventListener monitor;
@@ -87,7 +92,7 @@ public class CrisisSyncServer extends AbstractServer {
             ip = client.getInetAddress().getHostAddress();
             host = client.getInetAddress().getHostName();
         }
-        int id = nextClientId.getAndIncrement();
+        int id = takeClientId(ip);
         client.setInfo(INFO_ID, id);
         client.setInfo(INFO_IP, ip);
         client.setInfo(INFO_HOST, host);
@@ -130,10 +135,25 @@ public class CrisisSyncServer extends AbstractServer {
         }
         String who = describe(client);
         client.setInfo(INFO_ID, null);   // report each disconnect only once
+        releaseClientId((String) client.getInfo(INFO_IP), (Integer) id);
         log("DISCONNECTED: " + who);
         if (monitor != null) {
             monitor.showClientDisconnected((Integer) id);
         }
+    }
+
+    // Gives a connecting client its old number if this IP has a free one, else a new number.
+    private synchronized int takeClientId(String ip) {
+        TreeSet<Integer> free = freeIdsByIp.get(ip);
+        if (free != null && !free.isEmpty()) {
+            return free.pollFirst();
+        }
+        return nextClientId++;
+    }
+
+    // Keeps the number of a disconnected client, so the same IP gets it back on reconnect.
+    private synchronized void releaseClientId(String ip, int id) {
+        freeIdsByIp.computeIfAbsent(ip, k -> new TreeSet<>()).add(id);
     }
 
     // Sends an answer to one client. If it already left, there is nobody to answer.
