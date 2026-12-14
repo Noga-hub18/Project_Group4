@@ -33,7 +33,7 @@
                 </VBox>
                 <Region HBox.hgrow="ALWAYS"/>
                 <Label fx:id="connectionLabel" text="●  Connected" styleClass="chip,chip-connected"/>
-                <Button text="Refresh" styleClass="secondary" onAction="#onViewEquipmentPoolClicked"/>
+                <Button text="Load Equipment" styleClass="secondary" onAction="#onViewEquipmentPoolClicked"/>
             </HBox>
 
             <HBox spacing="14">

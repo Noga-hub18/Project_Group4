@@ -28,8 +28,7 @@ import java.util.function.Function;
 // The logistics officer screen: shows the equipment table and lets the user update an item.
 // It sends every request through ClientResourceController and receives the answers
 // through ResourceUpdateListener (it never builds or sends Messages itself).
-public class LogisticsOfficerScreen implements ResourceUpdateListener {
-
+public class LogisticsOfficerScreen extends RoleScreen implements ResourceUpdateListener {
     // The table and its columns (connected to the fx:id names in EquipmentTable.fxml)
     @FXML private TableView<Equipment> equipmentTable;
     @FXML private TableColumn<Equipment, Integer> idColumn;
@@ -43,7 +42,6 @@ public class LogisticsOfficerScreen implements ResourceUpdateListener {
     // The update area at the bottom of the screen
     @FXML private ComboBox<ResourceStatus> statusComboBox;
     @FXML private TextField stationField;
-    @FXML private Label messageLabel;
 
     // Header and summary (visual only)
     @FXML private Label connectionLabel;
@@ -247,20 +245,9 @@ public class LogisticsOfficerScreen implements ResourceUpdateListener {
         equipmentList.add(fresh);
     }
 
-    // Shows a green message (success) or a red message (error) at the bottom.
-    // In the class diagram this method belongs to BaseScreen.
-    public void showMessage(String message, boolean isError) {
-        setMessage(message, isError ? "error" : "success");
-    }
 
     private void showInfo(String message) {
         setMessage(message, "info");
-    }
-
-    private void setMessage(String message, String kind) {
-        messageLabel.setText(message);
-        messageLabel.getStyleClass().removeAll("message", "success", "error", "info");
-        messageLabel.getStyleClass().addAll("message", kind);
     }
 
     // ---------------- Visual helpers (formatting only) ----------------
