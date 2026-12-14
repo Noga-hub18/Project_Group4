@@ -15,8 +15,8 @@ control "router : RequestRouter" as router
 control "loginCtrl : ServerLoginController" as loginCtrl
 control "reportGenCtrl : ReportGenerationController" as reportGenCtrl
 control "reportDAO : ReportDAO" as reportDAO
-entity "slaReport : Report" as slaReport
-entity "monthlyReport : Report" as monthlyReport
+entity "slaReport : SlaReport" as slaReport
+entity "monthlyReport : SlaReport" as monthlyReport
 
 == Open Reports Screen & Load Existing Reports ==
 
@@ -31,7 +31,7 @@ deactivate adminScreen
 reportsScreen -> clientReportsCtrl : getGeneratedReports()
 activate clientReportsCtrl
 
-clientReportsCtrl -> crisisClient : sendToServer(msg)
+clientReportsCtrl -> crisisClient : send(msg)
 activate crisisClient
 
 crisisClient -> crisisServer : handleMessageFromClient(msg, client)
@@ -62,7 +62,7 @@ deactivate router
 crisisServer --> crisisClient : handleMessageFromServer(responseMsg)
 deactivate crisisServer
 
-crisisClient -> clientReportsCtrl : handleResponse(responseMsg)
+crisisClient -> clientReportsCtrl : onServerMessage(responseMsg)
 deactivate crisisClient
 
 clientReportsCtrl --> reportsScreen : reports : List<Report> [via Observer]
@@ -76,7 +76,7 @@ loop for each selected month
         reportsScreen -> clientReportsCtrl : getReportById(reportId)
         activate clientReportsCtrl
 
-        clientReportsCtrl -> crisisClient : sendToServer(msg)
+        clientReportsCtrl -> crisisClient : send(msg)
         activate crisisClient
 
         crisisClient -> crisisServer : handleMessageFromClient(msg, client)
@@ -107,18 +107,18 @@ loop for each selected month
         crisisServer --> crisisClient : handleMessageFromServer(responseMsg)
         deactivate crisisServer
 
-        crisisClient -> clientReportsCtrl : handleResponse(responseMsg)
+        crisisClient -> clientReportsCtrl : onServerMessage(responseMsg)
         deactivate crisisClient
 
         clientReportsCtrl -> reportsScreen : displayReport(report) [via Observer]
         deactivate clientReportsCtrl
 
-    else Generate On-Demand SLA Report for Past Month
+    else Generate On-Demand SLA Reports for Past Month
         admin -> reportsScreen : onGenerateOnDemandClicked()
         reportsScreen -> clientReportsCtrl : generateOnDemandReport(ReportType.SLA_COMPLIANCE, month)
         activate clientReportsCtrl
 
-        clientReportsCtrl -> crisisClient : sendToServer(msg)
+        clientReportsCtrl -> crisisClient : send(msg)
         activate crisisClient
 
         crisisClient -> crisisServer : handleMessageFromClient(msg, client)
@@ -156,7 +156,7 @@ loop for each selected month
         crisisServer --> crisisClient : handleMessageFromServer(responseMsg)
         deactivate crisisServer
 
-        crisisClient -> clientReportsCtrl : handleResponse(responseMsg)
+        crisisClient -> clientReportsCtrl : onServerMessage(responseMsg)
         deactivate crisisClient
 
         clientReportsCtrl -> reportsScreen : displayReport(slaReport) [via Observer]
@@ -166,7 +166,7 @@ end
 
 == Automatic End-of-Month Generation ==
 
-opt End of Month Scheduled Trigger
+opt Automatic End of Month Generation
     reportGenCtrl -> reportGenCtrl : scheduleMonthlyGeneration()
     activate reportGenCtrl
 
