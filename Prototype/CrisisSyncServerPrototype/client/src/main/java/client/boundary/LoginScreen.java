@@ -8,7 +8,6 @@ import javafx.fxml.FXML;
 import javafx.fxml.FXMLLoader;
 import javafx.scene.Scene;
 import javafx.scene.control.Button;
-import javafx.scene.control.Label;
 import javafx.scene.control.TextField;
 import javafx.stage.Stage;
 
@@ -17,12 +16,11 @@ import java.io.IOException;
 // The first client screen: the user types the server's IP address and port
 // (never hard-coded), connects, and the equipment screen opens.
 // It only reads the input and shows results; ClientLoginController does the connecting.
-public class LoginScreen {
+public class LoginScreen extends BaseScreen {
 
     @FXML private TextField serverIpField;
     @FXML private TextField serverPortField;
     @FXML private Button loginButton;
-    @FXML private Label messageLabel;
 
     private final ClientLoginController loginController = new ClientLoginController();
 
@@ -33,7 +31,7 @@ public class LoginScreen {
         String port = serverPortField.getText();
 
         loginButton.setDisable(true);
-        showMessage("Connecting to " + host + ":" + port + " ...", false);
+        setMessage("Connecting to " + host + ":" + port + " ...", "info");
 
         // Connecting can take a few seconds if the IP is wrong, so it runs in the
         // background and the window does not freeze.
@@ -78,12 +76,5 @@ public class LoginScreen {
     // Closes the connection when the client window is closed.
     public void shutdown() {
         loginController.logout();
-    }
-
-    // Blue message for progress, red for errors (styles in theme.css).
-    private void showMessage(String message, boolean isError) {
-        messageLabel.setText(message);
-        messageLabel.getStyleClass().removeAll("message", "info", "error");
-        messageLabel.getStyleClass().addAll("message", isError ? "error" : "info");
     }
 }
