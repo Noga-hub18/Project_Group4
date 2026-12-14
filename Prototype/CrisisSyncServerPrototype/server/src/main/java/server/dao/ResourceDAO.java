@@ -111,6 +111,25 @@ public class ResourceDAO {
         throw new UnsupportedOperationException("Not implemented yet");
     }
 
+    // Updates only the status. Returns false if the version changed (CONFLICT).
+    public boolean updateStatus(int resourceId, int seenVersion, ResourceStatus status) throws SQLException {
+        if (resourceId <= 0) {
+            throw new IllegalArgumentException("Resource ID must be greater than 0");
+        }
+        if (status == null) {
+            throw new IllegalArgumentException("Status cannot be null");
+        }
+        String sql = "UPDATE Equipment SET status = ?, last_status_update = NOW(), version = version + 1 "
+                + "WHERE equipment_id = ? AND version = ?";
+        try (Connection con = dbConnector.getConnection();
+             PreparedStatement ps = con.prepareStatement(sql)) {
+            ps.setString(1, statusToDb(status));
+            ps.setInt(2, resourceId);
+            ps.setInt(3, seenVersion);
+            return ps.executeUpdate() == 1;
+        }
+    }
+
     // Frees all the resources of a task.
     public void releaseByTask(int taskId) {
         throw new UnsupportedOperationException("Not implemented yet");

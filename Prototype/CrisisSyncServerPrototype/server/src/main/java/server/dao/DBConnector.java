@@ -7,8 +7,6 @@ public class DBConnector {
     // The URL of the database, including the port and database name. :jdbc:mysql://<host>:<port>/<schema_name>
     private static final String URL      = "jdbc:mysql://localhost:3306/crisissync_proto";
 
-
-    //TODO make sure this is not hardcoded in production, but read from a config file or environment variable.
     private static final String USER     = "root";
     // Set once when the server starts, then used by every connection.
 
