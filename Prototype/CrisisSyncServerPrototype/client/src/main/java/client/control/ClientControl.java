@@ -1,49 +1,60 @@
 package client.control;
 
-import common.protocol.Message;
+import common.protocol.MessageType;
+import il.ac.braude.ocsfplus.protocol.MessageEnvelope;
 
-import java.io.IOException;
+import java.io.Serializable;
+import java.util.function.Consumer;
 
 // Base class of every client controller (ClientResourceController, and later
 // ClientEventController, ClientTaskController...). It holds the shared connection,
-// sends requests for its subclass, and passes every server message to handleResponse().
+// sends requests for its subclass and hands each answer to handleResponse().
 // Screens never send messages themselves: they call a controller method.
-public abstract class ClientControl implements ServerMessageListener {
+// Answers and pushes arrive on the OCSF network thread, not the JavaFX thread.
+public abstract class ClientControl {
 
     protected final CrisisSyncClient client;
+    private final Consumer<String> disconnectListener = this::handleError;
+    private volatile boolean attached = true;
 
     protected ClientControl(CrisisSyncClient client) {
         this.client = client;
-        client.addListener(this);
+        client.addDisconnectListener(disconnectListener);
     }
 
-    // Each controller reacts only to the message types it is responsible for.
-    public abstract void handleResponse(Message message);
+    // Each controller reacts to the answers of its own requests.
+    protected abstract void handleResponse(MessageEnvelope response);
 
     // Called when the request could not be sent or the connection was lost.
     protected abstract void handleError(String text);
 
-    // Sends a request; a sending failure is reported through handleError().
-    protected void send(Message request) {
-        try {
-            client.send(request);
-        } catch (IOException e) {
-            handleError("Could not send the request to the server: " + e.getMessage());
-        }
+    // Sends a request (non-blocking). The answer goes to handleResponse(); a failure
+    // (could not send, connection lost before the answer) goes to handleError().
+    protected void request(MessageType action, Serializable payload) {
+        client.sendRequest(action, payload).whenComplete((response, failure) -> {
+            if (!attached) {
+                return;
+            }
+            if (failure != null) {
+                handleError("Could not complete the request: " + failure.getMessage());
+            } else {
+                handleResponse(response);
+            }
+        });
     }
 
-    @Override
-    public void onServerMessage(Message message) {
-        handleResponse(message);
+    // Registers for a live update the server pushes to every client (Observer pattern).
+    protected void onPush(MessageType action, Consumer<MessageEnvelope> listener) {
+        client.onPush(action, push -> {
+            if (attached) {
+                listener.accept(push);
+            }
+        });
     }
 
-    @Override
-    public void onConnectionLost(String reason) {
-        handleError(reason);
-    }
-
-    // Stops listening (for example, when its screen is closed).
+    // Stops reacting to answers and pushes (for example, when its screen is closed).
     public void detach() {
-        client.removeListener(this);
+        attached = false;
+        client.removeDisconnectListener(disconnectListener);
     }
 }

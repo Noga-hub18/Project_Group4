@@ -4,22 +4,31 @@ import common.entity.Equipment;
 import common.entity.ResourceStatus;
 import common.protocol.EquipmentEditRequest;
 import common.protocol.EquipmentUpdatesPayload;
-import common.protocol.Message;
 import common.protocol.MessageType;
+import il.ac.braude.ocsfplus.protocol.MessageEnvelope;
+import il.ac.braude.ocsfplus.protocol.ResponseStatus;
 
 import java.util.ArrayList;
 import java.util.List;
 
 // Client side of resource management (the equipment table).
-// The screen calls getEquipmentPool() and updateEquipment(...); this controller builds
-// the Message, sends it through CrisisSyncClient, and reports the server's answer
-// back to the screen through ResourceUpdateListener.
+// The screen calls getEquipmentPool() and updateEquipment(...); this controller sends the
+// request through CrisisSyncClient (OCSF+) and reports the server's answer back to the
+// screen through ResourceUpdateListener. It also listens to the RESOURCE_UPDATED push,
+// so the table follows every update made by any station (live sync).
 public class ClientResourceController extends ClientControl {
 
     private volatile ResourceUpdateListener listener;
 
     public ClientResourceController(CrisisSyncClient client) {
         super(client);
+        // Live sync: the server pushes every successful update to all clients
+        onPush(MessageType.RESOURCE_UPDATED, push -> {
+            ResourceUpdateListener l = listener;
+            if (l != null && push.getPayload() instanceof Equipment fresh) {
+                l.onResourceUpdated(fresh);
+            }
+        });
     }
 
     // The screen registers itself to receive the answers.
@@ -31,7 +40,7 @@ public class ClientResourceController extends ClientControl {
 
     // READ: asks the server for the full equipment table.
     public void getEquipmentPool() {
-        send(new Message(MessageType.GET_RESOURCES, null));
+        request(MessageType.GET_RESOURCES, null);
     }
 
     // WRITE: asks the server to update one item. seenVersion is the version the user
@@ -40,46 +49,33 @@ public class ClientResourceController extends ClientControl {
     public void updateEquipment(int equipmentId, int seenVersion,
                                 ResourceStatus newStatus, Integer newStationId) {
         EquipmentEditRequest changes = new EquipmentEditRequest(newStatus, newStationId, null);
-        EquipmentUpdatesPayload payload = new EquipmentUpdatesPayload(equipmentId, seenVersion, changes);
-        send(new Message(MessageType.UPDATE_RESOURCE, payload));
+        request(MessageType.UPDATE_RESOURCE, new EquipmentUpdatesPayload(equipmentId, seenVersion, changes));
     }
 
     // ---------------- Answers from the server ----------------
 
     @Override
-    public void handleResponse(Message message) {
+    protected void handleResponse(MessageEnvelope response) {
         ResourceUpdateListener l = listener;
-        if (l == null || message.getType() == null) {
+        if (l == null) {
             return;
         }
-        switch (message.getType()) {
-            case GET_RESOURCES -> l.onEquipmentLoaded(toEquipmentList(message.getPayload()));
-
-            // Personal confirmation: only the client whose update won gets this
-            case UPDATE_RESOURCE -> {
-                if (message.getPayload() instanceof Equipment fresh) {
-                    l.onMyUpdateSucceeded(fresh);
-                }
-            }
-
-            // Broadcast to every client after any successful update (live sync)
-            case RESOURCE_UPDATED -> {
-                if (message.getPayload() instanceof Equipment fresh) {
-                    l.onResourceUpdated(fresh);
-                }
-            }
-
-            // Lost the race: tell the user, then reload so the table shows the real DB state
-            case CONFLICT -> {
-                l.onConflict(String.valueOf(message.getPayload()));
+        if (!response.isOk()) {
+            if (response.getStatus() == ResponseStatus.CONFLICT) {
+                // Lost the race: tell the user, then reload so the table shows the real DB state
+                l.onConflict(response.getErrorMessage());
                 getEquipmentPool();
+            } else {
+                l.onError(response.getErrorMessage());
             }
-
-            case ERROR -> l.onError(String.valueOf(message.getPayload()));
-
-            default -> {
-                // other message types belong to other controllers
-            }
+            return;
+        }
+        if (response.isAction(MessageType.GET_RESOURCES)) {
+            l.onEquipmentLoaded(toEquipmentList(response.getPayload()));
+        } else if (response.isAction(MessageType.UPDATE_RESOURCE)
+                && response.getPayload() instanceof Equipment fresh) {
+            // Only the client whose update won the lock gets OK
+            l.onMyUpdateSucceeded(fresh);
         }
     }
 

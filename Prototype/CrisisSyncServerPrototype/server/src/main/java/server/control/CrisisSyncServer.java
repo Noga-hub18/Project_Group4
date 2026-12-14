@@ -2,27 +2,28 @@ package server.control;
 
 import common.entity.Equipment;
 import common.protocol.EquipmentUpdatesPayload;
-import common.protocol.Message;
 import common.protocol.MessageType;
-import ocsf.server.AbstractServer;
-import server.boundary.ServerEventListener;
+import il.ac.braude.ocsfplus.protocol.MessageEnvelope;
+import il.ac.braude.ocsfplus.protocol.ResponseStatus;
+import il.ac.braude.ocsfplus.server.EnhancedServer;
 import ocsf.server.ConnectionToClient;
+import server.boundary.ServerEventListener;
 
-import java.io.IOException;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeSet;
 
-// The central CrisisSync server (OCSF). It is the only place that talks to the network:
-//  - receives every Message from a client,
-//  - passes it to the RequestRouter, which returns the answer,
-//  - sends the answer back, and broadcasts every successful update to ALL clients
-//    (sendToAllClients), so every screen refreshes without pressing Refresh.
-// It also reports connects, disconnects and every request to the server monitor.
-// Each client is served on its own OCSF thread, so requests really run in parallel;
-// the optimistic lock in ResourceDAO decides who wins a race.
-public class CrisisSyncServer extends AbstractServer {
+// The central CrisisSync server, built on OCSF+ (braude-ocsf-plus):
+//   Layer 1 - AbstractServer (sockets, one thread per client),
+//   Layer 2 - EnhancedServer (MessageEnvelope, a handler per action, ClientSessionManager),
+//   this class - the CrisisSync handlers.
+// Every action has its own handler (registerHandler), which calls the business-logic controller.
+// After a successful update it sends RESOURCE_UPDATED to ALL clients with sendToAllClients (live sync), so every
+// screen refreshes without pressing Refresh. It also reports connects, disconnects and every
+// request to the server monitor. Each client is served on its own thread, so requests run in
+// parallel; the optimistic lock in ResourceDAO decides who wins a race.
+public class CrisisSyncServer extends EnhancedServer {
 
     public static final int DEFAULT_PORT = 5555;
 
@@ -37,55 +38,64 @@ public class CrisisSyncServer extends AbstractServer {
     private int nextClientId = 1;
     private final Map<String, TreeSet<Integer>> freeIdsByIp = new HashMap<>();
 
-    private final RequestRouter router;
+    private final ResourceManagerController resourceManager = new ResourceManagerController();
     private final ServerEventListener monitor;
 
     // Creates the server on the given port. The monitor receives the live events.
     public CrisisSyncServer(int port, ServerEventListener monitor) {
         super(port);
-        this.router = new RequestRouter();
         this.monitor = monitor;
+        registerHandlers();
     }
 
-    // ---------------- Requests ----------------
+    // ---------------- Handlers (one per action) ----------------
 
-    // Called by OCSF (on the client's own thread) for every message that arrives.
-    @Override
-    protected void handleMessageFromClient(Object msg, ConnectionToClient client) {
+    private void registerHandlers() {
+        registerHandler(MessageType.GET_RESOURCES, this::handleGetResources);
+        registerHandler(MessageType.UPDATE_RESOURCE, this::handleUpdateResource);
+    }
+
+    // READ: the whole equipment table.
+    private MessageEnvelope handleGetResources(MessageEnvelope request, ConnectionToClient client) {
+        MessageEnvelope answer = resourceManager.getAllResources(request);
+        if (answer.isOk()) {
+            int rows = (answer.getPayload() instanceof List<?> list) ? list.size() : 0;
+            log("READ  | " + describe(client) + " | SELECT * FROM Equipment -> " + rows + " rows");
+        } else {
+            log("ERROR | " + describe(client) + " | GET_RESOURCES | " + answer.getErrorMessage());
+        }
+        return answer;
+    }
+
+    // WRITE: update one item. Only the winner of a race gets OK; the others get CONFLICT.
+    // On success every client (the winner too) gets a RESOURCE_UPDATED push.
+    private MessageEnvelope handleUpdateResource(MessageEnvelope request, ConnectionToClient client) {
+        MessageEnvelope answer = resourceManager.updateResource(request);
         String who = describe(client);
 
-        if (!(msg instanceof Message request)) {
-            log("ERROR: " + who + " sent an object that is not a Message");
-            reply(client, new Message(MessageType.ERROR, "Unknown message format"));
-            return;
-        }
-
-        Message answer;
-        try {
-            answer = router.route(request);
-        } catch (RuntimeException e) {
-            // Never let one bad request kill the client's connection thread.
-            answer = new Message(MessageType.ERROR, "Server error: " + e.getMessage());
-        }
-
-        logRequest(who, request, answer);
-
-        // A successful update: the sender gets a personal confirmation (same type as its
-        // request, so only the winner shows "success"), then EVERY client gets the
-        // RESOURCE_UPDATED broadcast (live sync). Any other answer goes only to the sender.
-        if (answer.getType() == MessageType.RESOURCE_UPDATED) {
-            reply(client, new Message(MessageType.UPDATE_RESOURCE, answer.getPayload()));
-            sendToAllClients(answer);
+        if (answer.isOk()) {
+            // Live sync: send the fresh item to every connected client (OCSF sendToAllClients)
+            sendToAllClients(MessageEnvelope.push(MessageType.RESOURCE_UPDATED, answer.getPayload()));
+            int sent = getNumberOfClients();
+            String item = (answer.getPayload() instanceof Equipment e)
+                    ? "equipment " + e.getResourceId() + " -> " + e.getStatus()
+                      + ", station " + e.getCurrentStationId() + ", version " + e.getVersion()
+                    : "equipment";
+            log("WRITE | " + who + " | UPDATE won the lock: " + item + " | broadcast to " + sent + " clients");
+        } else if (answer.getStatus() == ResponseStatus.CONFLICT) {
+            log("BLOCKED | " + who + " | " + describeTarget(request)
+                    + " conflict: another client updated it first (stale version)");
         } else {
-            reply(client, answer);
+            log("ERROR | " + who + " | UPDATE_RESOURCE | " + answer.getErrorMessage());
         }
+        return answer;
     }
 
-    // ---------------- Connections ----------------
+    // ---------------- Connections (OCSF+ hooks) ----------------
 
-    // A client connected: remember its IP and host name, then show it as CONNECTED.
+    // A client connected: remember its IP and host name, give it a number, show it as CONNECTED.
     @Override
-    protected void clientConnected(ConnectionToClient client) {
+    protected void onClientConnected(String sessionId, ConnectionToClient client) {
         String ip = "unknown";
         String host = "unknown";
         if (client.getInetAddress() != null) {
@@ -103,16 +113,20 @@ public class CrisisSyncServer extends AbstractServer {
         }
     }
 
-    // The client closed its connection normally.
+    // A client left - closed normally or the connection broke. Shows it as DISCONNECTED.
     @Override
-    protected synchronized void clientDisconnected(ConnectionToClient client) {
-        markDisconnected(client);
-    }
-
-    // The connection broke (for example, the client window was closed abruptly).
-    @Override
-    protected synchronized void clientException(ConnectionToClient client, Throwable exception) {
-        markDisconnected(client);
+    protected synchronized void onClientDisconnected(String sessionId, ConnectionToClient client, String reason) {
+        Object id = client.getInfo(INFO_ID);
+        if (id == null) {
+            return;   // already reported
+        }
+        String who = describe(client);
+        client.setInfo(INFO_ID, null);   // report each disconnect only once
+        releaseClientId((String) client.getInfo(INFO_IP), (Integer) id);
+        log("DISCONNECTED: " + who);
+        if (monitor != null) {
+            monitor.showClientDisconnected((Integer) id);
+        }
     }
 
     @Override
@@ -126,21 +140,6 @@ public class CrisisSyncServer extends AbstractServer {
     }
 
     // ---------------- Helpers ----------------
-
-    // Shows the client as DISCONNECTED, using the data saved when it connected.
-    private void markDisconnected(ConnectionToClient client) {
-        Object id = client.getInfo(INFO_ID);
-        if (id == null) {
-            return;   // already reported
-        }
-        String who = describe(client);
-        client.setInfo(INFO_ID, null);   // report each disconnect only once
-        releaseClientId((String) client.getInfo(INFO_IP), (Integer) id);
-        log("DISCONNECTED: " + who);
-        if (monitor != null) {
-            monitor.showClientDisconnected((Integer) id);
-        }
-    }
 
     // Gives a connecting client its old number if this IP has a free one, else a new number.
     private synchronized int takeClientId(String ip) {
@@ -156,39 +155,8 @@ public class CrisisSyncServer extends AbstractServer {
         freeIdsByIp.computeIfAbsent(ip, k -> new TreeSet<>()).add(id);
     }
 
-    // Sends an answer to one client. If it already left, there is nobody to answer.
-    private void reply(ConnectionToClient client, Message answer) {
-        try {
-            client.sendToClient(answer);
-        } catch (IOException e) {
-            log("Could not answer " + describe(client) + ": " + e.getMessage());
-        }
-    }
-
-    // Writes one clear line per request to the Concurrency & Audit Log.
-    private void logRequest(String who, Message request, Message answer) {
-        switch (answer.getType()) {
-            case GET_RESOURCES -> {
-                int rows = (answer.getPayload() instanceof List<?> list) ? list.size() : 0;
-                log("READ  | " + who + " | SELECT * FROM Equipment -> " + rows + " rows");
-            }
-            case RESOURCE_UPDATED -> {
-                String item = (answer.getPayload() instanceof Equipment e)
-                        ? "equipment " + e.getResourceId() + " -> " + e.getStatus()
-                          + ", station " + e.getCurrentStationId() + ", version " + e.getVersion()
-                        : "equipment";
-                log("WRITE | " + who + " | UPDATE won the lock: " + item
-                        + " | broadcast to " + getNumberOfClients() + " clients");
-            }
-            case CONFLICT -> log("BLOCKED | " + who + " | " + describeTarget(request)
-                    + " conflict: another client updated it first (stale version)");
-            default -> log(answer.getType() + " | " + who + " | " + request.getType()
-                    + (answer.getPayload() != null ? " | " + answer.getPayload() : ""));
-        }
-    }
-
     // Which item an update request was about, e.g. "equipment 101 (seen version 1)".
-    private String describeTarget(Message request) {
+    private String describeTarget(MessageEnvelope request) {
         if (request.getPayload() instanceof EquipmentUpdatesPayload p) {
             return "equipment " + p.getEquipmentId() + " (seen version " + p.getSeenVersion() + ")";
         }

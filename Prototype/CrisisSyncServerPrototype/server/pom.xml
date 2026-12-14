@@ -24,9 +24,9 @@
             <version>1.0-SNAPSHOT</version>
         </dependency>
         <dependency>
-            <groupId>braude.g4</groupId>
-            <artifactId>ocsf</artifactId>
-            <version>1.0-SNAPSHOT</version>
+            <groupId>il.ac.braude</groupId>
+            <artifactId>braude-ocsf-plus</artifactId>
+            <version>2.0.0</version>
         </dependency>
         <dependency>
             <groupId>com.mysql</groupId>
@@ -35,7 +35,7 @@
         </dependency>
     </dependencies>
 
-    <!-- Packaging: builds target/G4_Prototype_Server.jar - one runnable file with the server code + common + ocsf + the MySQL driver.
+    <!-- Packaging: builds target/G4_Prototype_Server.jar - one runnable file with the server code + common + braude-ocsf-plus + the MySQL driver.
          JavaFX is not packed: it comes from the BellSoft Liberica Full JDK 25 (task requirement).
          Build: Maven -> CrisisSyncServerPrototype -> Lifecycle -> package -->
     <build>

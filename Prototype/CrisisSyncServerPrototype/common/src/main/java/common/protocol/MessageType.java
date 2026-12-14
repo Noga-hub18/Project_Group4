@@ -1,5 +1,8 @@
 package common.protocol;
 
+// The actions of the CrisisSync protocol. Every request is sent inside an OCSF+ MessageEnvelope
+// with one of these actions; the answer comes back in an envelope with the same action and a
+// status (OK / CONFLICT / ERROR ...). Push messages from the server use an action too.
 public enum MessageType {
         LOGIN,
         LOGOUT,
@@ -26,11 +29,9 @@ public enum MessageType {
         GET_HISTORY,
         GENERATE_REPORT,
         TASK_UPDATED,
+    // Push from the server to every client after a successful equipment update (live sync).
         RESOURCE_UPDATED,
     // Prototype: update one equipment item (status / station) with optimistic locking.
-    // The server answers the sender with UPDATE_RESOURCE and broadcasts RESOURCE_UPDATED to all.
-        UPDATE_RESOURCE,
-        CONFLICT,
-        ERROR,
-        OK
+    // The sender gets the answer (OK or CONFLICT); every client gets a RESOURCE_UPDATED push.
+        UPDATE_RESOURCE
 }

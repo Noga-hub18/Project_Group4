@@ -2,7 +2,7 @@ package common.protocol;
 
 import java.io.Serializable;
 
-// The payload of an "update equipment" message (goes inside Message as its payload):
+// The payload of an UPDATE_RESOURCE request (goes inside the MessageEnvelope):
 // which item, the version the client saw, and the new values.
 public class EquipmentUpdatesPayload implements Serializable {
 
@@ -33,4 +33,4 @@ public class EquipmentUpdatesPayload implements Serializable {
     public EquipmentEditRequest getChanges() {
         return changes;
     }
-}
+}

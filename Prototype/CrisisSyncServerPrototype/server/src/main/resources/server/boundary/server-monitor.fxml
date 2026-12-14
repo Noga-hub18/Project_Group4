@@ -27,7 +27,7 @@
                 <Label text="CS" styleClass="logo"/>
                 <VBox spacing="2">
                     <Label text="Server Monitor" styleClass="app-title"/>
-                    <Label text="CrisisSync central server  ·  OCSF + MySQL" styleClass="app-subtitle"/>
+                    <Label text="CrisisSync central server  ·  OCSF+  ·  MySQL" styleClass="app-subtitle"/>
                 </VBox>
                 <Region HBox.hgrow="ALWAYS"/>
                 <!-- Where the clients should connect: port and this computer's IP addresses -->
