@@ -60,7 +60,7 @@ public class CrisisSyncServer extends EnhancedServer {
         MessageEnvelope answer = resourceManager.getAllResources(request);
         if (answer.isOk()) {
             int rows = (answer.getPayload() instanceof List<?> list) ? list.size() : 0;
-            log("READ  | " + describe(client) + " | SELECT * FROM Equipment -> " + rows + " rows");
+            log("READ  | " + describe(client) + " | SELECT ... FROM Equipment -> " + rows + " rows");
         } else {
             log("ERROR | " + describe(client) + " | GET_RESOURCES | " + answer.getErrorMessage());
         }

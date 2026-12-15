@@ -6,7 +6,7 @@ import javafx.fxml.FXMLLoader;
 import javafx.scene.Scene;
 import javafx.stage.Stage;
 
-// Starts the CrisisSync client (the main class of G4_Prototype_Client.jar):
+// Starts the CrisisSync client (the main class of G04_Prototype_Client.jar):
 // opens the login screen, where the user enters the server IP and port.
 public class ClientApplicationLauncher extends Application {
 

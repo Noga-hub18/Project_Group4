@@ -29,7 +29,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 
-// Starts the CrisisSync server (the main class of G4_Prototype_Server.jar):
+// Starts the CrisisSync server (the main class of G04_Prototype_Server.jar):
 //  1. asks for the port and the MySQL password (nothing is hard-coded),
 //  2. checks that the database connection works,
 //  3. opens the Server Monitor window and starts listening for clients.

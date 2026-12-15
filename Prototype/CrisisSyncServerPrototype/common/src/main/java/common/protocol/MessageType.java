@@ -33,5 +33,28 @@ public enum MessageType {
         RESOURCE_UPDATED,
     // Prototype: update one equipment item (status / station) with optimistic locking.
     // The sender gets the answer (OK or CONFLICT); every client gets a RESOURCE_UPDATED push.
-        UPDATE_RESOURCE
+        UPDATE_RESOURCE,
+
+    // Full-system actions: designed in the class diagram, implemented in Assignment 3.
+    // Not used by the prototype yet.
+        DEACTIVATE_USER,
+        RESET_PASSWORD,
+        GET_USERS,
+        GET_USER,
+        CHANGE_USERNAME,
+        GET_PERSONNEL_POOL,
+        ADD_STAFF_MEMBER,
+        ADD_EQUIPMENT,
+        REMOVE_RESOURCE,
+        UPDATE_AVAILABILITY,
+        GET_OPEN_EVENTS,
+        LEAVE_EVENT_STATUS,
+        DEFINE_PACKAGE,
+        REMOVE_DEPENDENCY,
+        GET_CANCELLATION_IMPACT,
+        GET_MY_TASKS,
+        GET_REPORTS,
+        GET_REPORT,
+        GET_EVENT_DETAILS,
+        INCIDENT_UPDATED
 }
