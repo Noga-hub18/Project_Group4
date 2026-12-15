@@ -206,7 +206,7 @@ public class ServerMonitorScreen implements ServerEventListener {
         if (line.contains("] BLOCKED")) return "log-blocked";
         if (line.contains("] CONNECTED")) return "log-connect";
         if (line.contains("] DISCONNECTED")) return "log-disconnect";
-        if (line.contains("] ERROR") || line.contains("Could not")) return "log-error";
+        if (line.contains("] ERROR") || line.contains("] REJECTED") || line.contains("Could not")) return "log-error";
         return null;
     }
 }

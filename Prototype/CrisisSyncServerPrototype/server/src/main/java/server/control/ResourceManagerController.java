@@ -1,6 +1,8 @@
 package server.control;
 
+import common.entity.Equipment;
 import common.entity.Resource;
+import common.entity.ResourceStatus;
 import common.protocol.EquipmentEditRequest;
 import common.protocol.EquipmentUpdatesPayload;
 import il.ac.braude.ocsfplus.protocol.MessageEnvelope;
@@ -28,7 +30,8 @@ public class ResourceManagerController {
 
     // UPDATE_RESOURCE: updates one resource with the optimistic lock.
     // OK with the fresh item if it worked, CONFLICT if another client updated it first,
-    // BAD_REQUEST / ERROR if something is wrong.
+    // BAD_REQUEST if the item cannot be reserved (it is not Available) or the request is wrong,
+    // ERROR if the DB failed.
     public MessageEnvelope updateResource(MessageEnvelope request) {
         EquipmentUpdatesPayload payload = request.payloadAs(EquipmentUpdatesPayload.class);
         if (payload == null) {
@@ -49,8 +52,7 @@ public class ResourceManagerController {
             // 2. Try the update (the version check happens inside the DAO)
             boolean updated = resourceDAO.edit(equipmentId, payload.getSeenVersion(), changes);
             if (!updated) {
-                return MessageEnvelope.conflict(request, "Equipment " + equipmentId
-                        + " was changed by someone else or is not available. Your table is updated, try again.");
+                return explainFailedUpdate(request, equipmentId, payload.getSeenVersion(), changes);
             }
 
             // 3. Read the item again: the DB set the new version and update time
@@ -63,5 +65,30 @@ public class ResourceManagerController {
         } catch (SQLException e) {
             return MessageEnvelope.error(request, "Update failed: " + e.getMessage());
         }
+    }
+
+    // The update changed 0 rows. Finds out why, so the user gets the right message:
+    // - the version changed            -> CONFLICT (another station updated it first)
+    // - same version but not Available -> BAD_REQUEST (only Available equipment can be reserved)
+    private MessageEnvelope explainFailedUpdate(MessageEnvelope request, int equipmentId,
+                                                int seenVersion, EquipmentEditRequest changes) throws SQLException {
+        Resource current = resourceDAO.findById(equipmentId);
+        if (current == null) {
+            return MessageEnvelope.notFound(request, "Equipment " + equipmentId + " not found");
+        }
+        boolean sameVersion = current instanceof Equipment equipment && equipment.getVersion() == seenVersion;
+        if (sameVersion && changes.getNewStatus() == ResourceStatus.RESERVED
+                && current.getStatus() != ResourceStatus.AVAILABLE) {
+            return MessageEnvelope.badRequest(request, "Equipment " + equipmentId + " is "
+                    + statusText(current.getStatus()) + ". Only Available equipment can be reserved.");
+        }
+        return MessageEnvelope.conflict(request, "Equipment " + equipmentId
+                + " was changed by another station first. Your table is updated, try again.");
+    }
+
+    // "OUT_OF_SERVICE" -> "Out of service", for messages shown to the user.
+    private static String statusText(ResourceStatus status) {
+        String text = status.name().replace('_', ' ').toLowerCase();
+        return Character.toUpperCase(text.charAt(0)) + text.substring(1);
     }
 }

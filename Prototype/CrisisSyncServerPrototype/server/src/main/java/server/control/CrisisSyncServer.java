@@ -68,6 +68,7 @@ public class CrisisSyncServer extends EnhancedServer {
     }
 
     // WRITE: update one item. Only the winner of a race gets OK; the others get CONFLICT.
+    // Reserving an item that is not Available is REJECTED (BAD_REQUEST), not a conflict.
     // On success every client (the winner too) gets a RESOURCE_UPDATED push.
     private MessageEnvelope handleUpdateResource(MessageEnvelope request, ConnectionToClient client) {
         MessageEnvelope answer = resourceManager.updateResource(request);
@@ -85,6 +86,8 @@ public class CrisisSyncServer extends EnhancedServer {
         } else if (answer.getStatus() == ResponseStatus.CONFLICT) {
             log("BLOCKED | " + who + " | " + describeTarget(request)
                     + " conflict: another client updated it first (stale version)");
+        } else if (answer.getStatus() == ResponseStatus.BAD_REQUEST) {
+            log("REJECTED | " + who + " | " + describeTarget(request) + " | " + answer.getErrorMessage());
         } else {
             log("ERROR | " + who + " | UPDATE_RESOURCE | " + answer.getErrorMessage());
         }
