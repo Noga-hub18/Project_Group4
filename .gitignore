@@ -3,5 +3,5 @@
 target/
 out/
 *.class
-*.vpp.bak
+*.vpp.bak*
 *.vpp.lck
