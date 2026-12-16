@@ -1,12 +1,12 @@
 @startuml SLA_Report_Activity
 title Generate and View SLA Report
 
-|Scheduler / Timer|
+|Timer|
 |System Administrator|
 |ClientReportsController|
 |ReportGenerationController|
 
-|Scheduler / Timer|
+|Timer|
 start
 if () then ([end of month reached])
   :Trigger monthly SLA report generation;
