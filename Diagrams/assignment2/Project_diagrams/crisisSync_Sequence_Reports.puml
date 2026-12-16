@@ -1,100 +1,173 @@
 @startuml
-actor "admin : System Admin" as admin___System_Admin
-boundary "adminScreen : AdminScreen" as adminScreen___AdminScreen
-control "clientReportsCtrl : ClientReportsController" as clientReportsCtrl___ClientReportsController
-control "crisisClient : CrisisSyncClient" as crisisClient___CrisisSyncClient
-control "crisisServer : CrisisSyncServer" as crisisServer___CrisisSyncServer
-control "router : RequestRouter" as router___RequestRouter
-control "loginCtrl : ServerLoginController" as loginCtrl___ServerLoginController
-control "reportGenCtrl : ReportGenerationController" as reportGenCtrl___ReportGenerationController
-control "reportDAO : ReportDAO" as reportDAO___ReportDAO
-admin___System_Admin -> adminScreen___AdminScreen ++ : 1 onOpenReportsClicked()
-create boundary reportsScreen
-adminScreen___AdminScreen -> reportsScreen ++ : 2 <<create>>
-reportsScreen -> clientReportsCtrl___ClientReportsController ++ : 3 getGeneratedReports()
-clientReportsCtrl___ClientReportsController -> crisisClient___CrisisSyncClient ++ : 4 sendToServer(msg)
-crisisClient___CrisisSyncClient -> crisisServer___CrisisSyncServer ++ : 5 handleMessageFromClient(msg, client)
-crisisServer___CrisisSyncServer -> router___RequestRouter ++ : 6 route(msg, client)
-router___RequestRouter -> loginCtrl___ServerLoginController ++ : 7 isAuthorized(client, UserRole.SYSTEM_ADMIN)
-loginCtrl___ServerLoginController --> router___RequestRouter : 8 true
-router___RequestRouter -> reportGenCtrl___ReportGenerationController ++ : 9 getGeneratedReports()
-reportGenCtrl___ReportGenerationController -> reportDAO___ReportDAO ++ : 10 findAll()
-reportDAO___ReportDAO --> reportGenCtrl___ReportGenerationController : 11 reports : List<Report>
-reportGenCtrl___ReportGenerationController --> router___RequestRouter : 12 reports : List<Report>
-router___RequestRouter --> crisisServer___CrisisSyncServer : 13 responseMsg
-crisisServer___CrisisSyncServer --> crisisClient___CrisisSyncClient : 14 handleMessageFromServer(responseMsg)
-crisisClient___CrisisSyncClient -> clientReportsCtrl___ClientReportsController : 15 handleResponse(responseMsg)
-clientReportsCtrl___ClientReportsController --> reportsScreen : 16 reports : List<Report> [via Observer]
-opt
+skinparam sequenceMessageAlign center
+skinparam responseMessageBelowArrow true
 
-	reportGenCtrl___ReportGenerationController -> reportGenCtrl___ReportGenerationController : 49 scheduleMonthlyGeneration()
-	reportGenCtrl___ReportGenerationController -> reportGenCtrl___ReportGenerationController : 50 generateMonthlyReports(month)
-	reportGenCtrl___ReportGenerationController -> reportGenCtrl___ReportGenerationController : 52 generateReport(ReportType.SLA_COMPLIANCE, month)
-	reportGenCtrl___ReportGenerationController -> reportDAO___ReportDAO : 51 averageCloseTimeByType(month)
-	reportDAO___ReportDAO --> reportGenCtrl___ReportGenerationController : 53 slaData : Map
-create 	entity "monthlyReport : Report" as monthlyReport___Report
-	reportGenCtrl___ReportGenerationController -> monthlyReport___Report ++ : 54 <<create>>
-	reportGenCtrl___ReportGenerationController -> reportDAO___ReportDAO : 55 save(monthlyReport)
+actor "admin : SystemAdmin" as admin
+boundary "adminScreen : AdminScreen" as adminScreen
+control "clientReportsCtrl : ClientReportsController" as clientReportsCtrl
+control "crisisClient : CrisisSyncClient" as crisisClient
+control "crisisServer : CrisisSyncServer" as crisisServer
+control "loginCtrl : ServerLoginController" as loginCtrl
+control "reportGenCtrl : ReportGenerationController" as reportGenCtrl
+control "reportDAO : ReportDAO" as reportDAO
+
+== Open Reports Screen & Load Existing Reports ==
+
+admin -> adminScreen : 1: onOpenReportsClicked()
+activate adminScreen
+
+create boundary "reportsScreen : ReportsScreen" as reportsScreen
+adminScreen -> reportsScreen : 2: <<create>>
+activate reportsScreen
+
+reportsScreen -> clientReportsCtrl : 3: getGeneratedReports()
+activate clientReportsCtrl
+
+clientReportsCtrl -> crisisClient : 4: sendRequest(MessageType.GET_REPORTS, null)
+activate crisisClient
+
+crisisClient -> crisisServer : 5: handleMessageFromClient(request, client)
+activate crisisServer
+
+crisisServer -> reportGenCtrl : 6: getGeneratedReports(request, client)
+activate reportGenCtrl
+
+reportGenCtrl -> loginCtrl : 7: isAuthorized(client, UserRole.SYSTEM_ADMIN)
+activate loginCtrl
+loginCtrl --> reportGenCtrl : 8: true
+deactivate loginCtrl
+
+reportGenCtrl -> reportDAO : 9: findAll()
+activate reportDAO
+reportDAO --> reportGenCtrl : 10: reports : List<Report>
+deactivate reportDAO
+
+reportGenCtrl --> crisisServer : 11: response : MessageEnvelope
+deactivate reportGenCtrl
+
+crisisServer --> crisisClient : 12: response : MessageEnvelope
+deactivate crisisServer
+
+crisisClient -> clientReportsCtrl : 13: handleResponse(response)
+deactivate crisisClient
+
+clientReportsCtrl --> reportsScreen : 14: displayReports(reports) [via Observer]
+deactivate clientReportsCtrl
+deactivate reportsScreen
+deactivate adminScreen
+
+== View or Generate SLA Reports for Different Months ==
+
+loop [Admin Views or Generates Reports]
+    alt [View Existing Report]
+        admin -> reportsScreen : 15: onViewReportClicked(reportId)
+        activate reportsScreen
+
+        reportsScreen -> clientReportsCtrl : 16: getReportById(reportId)
+        activate clientReportsCtrl
+
+        clientReportsCtrl -> crisisClient : 17: sendRequest(MessageType.GET_REPORT_BY_ID, reportId)
+        activate crisisClient
+
+        crisisClient -> crisisServer : 18: handleMessageFromClient(request, client)
+        activate crisisServer
+
+        crisisServer -> reportGenCtrl : 19: getReport(request, client)
+        activate reportGenCtrl
+
+        reportGenCtrl -> loginCtrl : 20: isAuthorized(client, UserRole.SYSTEM_ADMIN)
+        activate loginCtrl
+        loginCtrl --> reportGenCtrl : 21: true
+        deactivate loginCtrl
+
+        reportGenCtrl -> reportDAO : 22: findById(reportId)
+        activate reportDAO
+        reportDAO --> reportGenCtrl : 23: report : Report
+        deactivate reportDAO
+
+        reportGenCtrl --> crisisServer : 24: response : MessageEnvelope
+        deactivate reportGenCtrl
+
+        crisisServer --> crisisClient : 25: response : MessageEnvelope
+        deactivate crisisServer
+
+        crisisClient -> clientReportsCtrl : 26: handleResponse(response)
+        deactivate crisisClient
+
+        clientReportsCtrl --> reportsScreen : 27: displayReport(report) [via Observer]
+        deactivate clientReportsCtrl
+        deactivate reportsScreen
+
+    else [Generate On-Demand SLA Report]
+        admin -> reportsScreen : 28: onGenerateOnDemandClicked(ReportType.SLA_COMPLIANCE, month)
+        activate reportsScreen
+
+        reportsScreen -> clientReportsCtrl : 29: generateOnDemandReport(ReportType.SLA_COMPLIANCE, month)
+        activate clientReportsCtrl
+
+        clientReportsCtrl -> crisisClient : 30: sendRequest(MessageType.GENERATE_REPORT, payload)
+        activate crisisClient
+
+        crisisClient -> crisisServer : 31: handleMessageFromClient(request, client)
+        activate crisisServer
+
+        crisisServer -> reportGenCtrl : 32: generateReport(request, client)
+        activate reportGenCtrl
+
+        reportGenCtrl -> loginCtrl : 33: isAuthorized(client, UserRole.SYSTEM_ADMIN)
+        activate loginCtrl
+        loginCtrl --> reportGenCtrl : 34: true
+        deactivate loginCtrl
+
+        reportGenCtrl -> reportDAO : 35: averageCloseTimeByType(month)
+        activate reportDAO
+        reportDAO --> reportGenCtrl : 36: slaData : Map
+        deactivate reportDAO
+
+        create entity "slaReport : SlaReport" as slaReport
+        reportGenCtrl -> slaReport : 37: <<create>>
+
+        reportGenCtrl -> reportDAO : 38: save(slaReport)
+        activate reportDAO
+        deactivate reportDAO
+
+        reportGenCtrl --> crisisServer : 39: response : MessageEnvelope
+        deactivate reportGenCtrl
+
+        crisisServer --> crisisClient : 40: response : MessageEnvelope
+        deactivate crisisServer
+
+        crisisClient -> clientReportsCtrl : 41: handleResponse(response)
+        deactivate crisisClient
+
+        clientReportsCtrl --> reportsScreen : 42: displayReport(slaReport) [via Observer]
+        deactivate clientReportsCtrl
+        deactivate reportsScreen
+    end
 end
-alt
 
-	admin___System_Admin -> reportsScreen : 17 onViewReportClicked()
-	reportsScreen -> clientReportsCtrl___ClientReportsController : 18 getReportById(reportId)
-	clientReportsCtrl___ClientReportsController -> crisisClient___CrisisSyncClient : 19 sendToServer(msg)
-	crisisClient___CrisisSyncClient -> crisisServer___CrisisSyncServer : 20 handleMessageFromClient(msg, client)
-	crisisServer___CrisisSyncServer -> router___RequestRouter : 21 route(msg, client)
-	router___RequestRouter -> loginCtrl___ServerLoginController : 22 isAuthorized(client, UserRole.SYSTEM_ADMIN)
-	loginCtrl___ServerLoginController --> router___RequestRouter : 23 true
-	router___RequestRouter -> reportGenCtrl___ReportGenerationController : 24 getReport(reportId)
-	reportGenCtrl___ReportGenerationController -> reportDAO___ReportDAO : 25 findById(reportId)
-	reportDAO___ReportDAO --> reportGenCtrl___ReportGenerationController : 26 report : Report
-	reportGenCtrl___ReportGenerationController --> router___RequestRouter : 27 report : Report
-	router___RequestRouter --> crisisServer___CrisisSyncServer : 28 responseMsg
-	crisisServer___CrisisSyncServer --> crisisClient___CrisisSyncClient : 29 handleMessageFromServer(responseMsg)
-	crisisClient___CrisisSyncClient -> clientReportsCtrl___ClientReportsController : 30 handleResponse(responseMsg)
-	clientReportsCtrl___ClientReportsController -> reportsScreen : 31 displayReport(report) [via Observer]
-else
+== Automatic End-of-Month Generation ==
 
-	reportsScreen -> clientReportsCtrl___ClientReportsController : 18 getReportById(reportId)
-	clientReportsCtrl___ClientReportsController -> crisisClient___CrisisSyncClient : 19 sendToServer(msg)
-	clientReportsCtrl___ClientReportsController -> reportsScreen : 31 displayReport(report) [via Observer]
-	crisisClient___CrisisSyncClient -> crisisServer___CrisisSyncServer : 20 handleMessageFromClient(msg, client)
-	crisisClient___CrisisSyncClient -> clientReportsCtrl___ClientReportsController : 30 handleResponse(responseMsg)
-	crisisServer___CrisisSyncServer -> router___RequestRouter : 21 route(msg, client)
-	crisisServer___CrisisSyncServer --> crisisClient___CrisisSyncClient : 29 handleMessageFromServer(responseMsg)
-	router___RequestRouter -> loginCtrl___ServerLoginController : 22 isAuthorized(client, UserRole.SYSTEM_ADMIN)
-	router___RequestRouter -> reportGenCtrl___ReportGenerationController : 24 getReport(reportId)
-	router___RequestRouter --> crisisServer___CrisisSyncServer : 28 responseMsg
-	loginCtrl___ServerLoginController --> router___RequestRouter : 23 true
-	reportGenCtrl___ReportGenerationController -> reportDAO___ReportDAO : 25 findById(reportId)
-	reportGenCtrl___ReportGenerationController --> router___RequestRouter : 27 report : Report
-	reportDAO___ReportDAO --> reportGenCtrl___ReportGenerationController : 26 report : Report
-	admin___System_Admin -> reportsScreen : 17 onViewReportClicked()
-else
+opt [End of Month Scheduled Trigger]
+    reportGenCtrl -> reportGenCtrl : 43: scheduleMonthlyGeneration()
+    activate reportGenCtrl
 
-	reportsScreen -> clientReportsCtrl___ClientReportsController : 33 generateOnDemandReport(ReportType.SLA_COMPLIANCE, month)
-	clientReportsCtrl___ClientReportsController -> crisisClient___CrisisSyncClient : 34 sendToServer(msg)
-	clientReportsCtrl___ClientReportsController -> reportsScreen : 48 displayReport(slaReport) [via Observer]
-	crisisClient___CrisisSyncClient -> crisisServer___CrisisSyncServer : 35 handleMessageFromClient(msg, client)
-	crisisClient___CrisisSyncClient -> clientReportsCtrl___ClientReportsController : 47 handleResponse(responseMsg)
-	crisisServer___CrisisSyncServer -> router___RequestRouter : 36 route(msg, client)
-	crisisServer___CrisisSyncServer --> crisisClient___CrisisSyncClient : 46 handleMessageFromServer(responseMsg)
-	router___RequestRouter -> loginCtrl___ServerLoginController : 37 isAuthorized(client, UserRole.SYSTEM_ADMIN)
-	router___RequestRouter -> reportGenCtrl___ReportGenerationController : 39 generateReport(ReportType.SLA_COMPLIANCE, month)
-	router___RequestRouter --> crisisServer___CrisisSyncServer : 45 responseMsg
-	loginCtrl___ServerLoginController --> router___RequestRouter : 38 true
-	reportGenCtrl___ReportGenerationController -> reportDAO___ReportDAO : 40 averageCloseTimeByType(month)
-create 	entity slaReport
-	reportGenCtrl___ReportGenerationController -> slaReport ++ : 42 <<create>>
-	reportGenCtrl___ReportGenerationController -> reportDAO___ReportDAO : 43 save(slaReport)
-	reportGenCtrl___ReportGenerationController --> router___RequestRouter : 44 slaReport : Report
-	reportDAO___ReportDAO --> reportGenCtrl___ReportGenerationController : 41 slaData : Map
-	admin___System_Admin -> reportsScreen : 32 onGenerateOnDemandClicked()
+    reportGenCtrl -> reportGenCtrl : 44: generateMonthlyReports(month)
+    reportGenCtrl -> reportGenCtrl : 45: generateReport(ReportType.SLA_COMPLIANCE, month)
+
+    reportGenCtrl -> reportDAO : 46: averageCloseTimeByType(month)
+    activate reportDAO
+    reportDAO --> reportGenCtrl : 47: slaData : Map
+    deactivate reportDAO
+
+    create entity "monthlyReport : SlaReport" as monthlyReport
+    reportGenCtrl -> monthlyReport : 48: <<create>>
+
+    reportGenCtrl -> reportDAO : 49: save(monthlyReport)
+    activate reportDAO
+    deactivate reportDAO
+
+    deactivate reportGenCtrl
 end
-loop
 
-end
-note "Open Reports Screen & Load Existing Reports" as divider
-note "View or Generate SLA Reports for Different Months" as divider
-note "Automatic End-of-Month Generation" as divider
 @enduml
