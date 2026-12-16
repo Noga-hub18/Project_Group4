@@ -1,145 +1,168 @@
 @startuml
-actor "Dispatcher 1" as Dispatcher_1
-actor "Dispatcher 2" as Dispatcher_2
-actor "Field Commander" as Field_Commander
-participant "dependent : Task" as dependent___Task <<entity2>>
-participant "client : ConnectionToClient" as client___ConnectionToClient
-participant ":RequestRouter" as _RequestRouter <<control2>>
-participant TaskManagerController <<control2>>
-note over TaskManagerController : Classifier: TaskManagerController
-participant ":AuditLogManagerController" as _AuditLogManagerController <<control2>>
-participant ":ResourceDAO" as _ResourceDAO
-participant ":TaskResourceAllocationManager" as _TaskResourceAllocationManager <<control2>>
-participant ":ServerMonitorScreen" as _ServerMonitorScreen <<boundary2>>
-participant ":TaskDAO" as _TaskDAO
-participant "task : Task" as task___Task <<entity2>>
-participant "resource : Resource" as resource___Resource <<entity2>>
-participant EventStatusScreen <<boundary2>>
-note over EventStatusScreen : Classifier: EventStatusScreen
-participant ClientTaskController <<control2>>
-note over ClientTaskController : Classifier: ClientTaskController
-participant CrisisSyncClient <<control2>>
-note over CrisisSyncClient : Classifier: CrisisSyncClient
-participant ":CrisisSyncServer" as _CrisisSyncServer <<control2>>
-EventStatusScreen -> ClientTaskController ++ : 3 reserveManually(taskId, resourceIds)
-ClientTaskController -> CrisisSyncClient ++ : 4 sendToServer(msg)
-CrisisSyncClient -> _CrisisSyncServer ++ : 5 handleMessageFromClient(msg, client)
-_CrisisSyncServer -> _RequestRouter ++ : 6 route(msg, client)
-_RequestRouter -> _TaskResourceAllocationManager ++ : 7 reserveResourcesManually(taskId, resourceIds)
-_TaskResourceAllocationManager -> _TaskDAO ++ : 8 findById(taskId)
-_TaskDAO --> _TaskResourceAllocationManager : 9 task
-_TaskResourceAllocationManager -> task___Task ++ : 10 arePrerequisitesCompleted()
-task___Task --> _TaskResourceAllocationManager : 11 true
-_TaskResourceAllocationManager -> _ResourceDAO ++ : 12 reservePackageAtomically(taskId, resourceIds)
-_CrisisSyncServer -> _CrisisSyncServer : 83 sendToAllClients(msg)
-_CrisisSyncServer -> _CrisisSyncServer : 60 sendToAllClients(msg)
-opt
+' CrisisSync - Sequence 1: reserve resource package (OCSF+)
+' Matches crisisSync_sequence_reserve_resources in G4_Assignment2.vpp (messages 1-78)
+autonumber
+skinparam sequenceMessageAlign center
 
-	EventStatusScreen --> ClientTaskController : 47 confirmed
-	ClientTaskController -> CrisisSyncClient : 48 sendToServer(msg)
-	CrisisSyncClient -> _CrisisSyncServer : 49 handleMessageFromClient(msg, client)
-	_CrisisSyncServer -> _RequestRouter : 50 route(msg, client)
-	_RequestRouter -> TaskManagerController ++ : 51 cancelTask(taskId)
-	TaskManagerController -> _AuditLogManagerController ++ : 57 logAction(performedBy, entityType, entityId, action, oldValue, newValue)
-	TaskManagerController --> _RequestRouter : 58 done
-	_RequestRouter --> _CrisisSyncServer : 59 done
-	_CrisisSyncServer -> CrisisSyncClient : 61 handleMessageFromServer(msg)
-	CrisisSyncClient -> ClientTaskController : 62 handleResponse(msg)
-	ClientTaskController -> EventStatusScreen ++ : 63 refreshStatus(incident)
-end
-par
+actor "Dispatcher 1" as D1
+actor "Dispatcher 2" as D2
+actor "Field Commander" as FC
+boundary "statusScreen : EventStatusScreen" as statusScreen
+control "taskCtrl : ClientTaskController" as taskCtrl
+control "crisisClient : CrisisSyncClient" as crisisClient
+control "client : ConnectionToClient" as client
+control "crisisServer : CrisisSyncServer" as crisisServer
+boundary "monitorScreen : ServerMonitorScreen" as monitorScreen
+control "allocationMgr : TaskResourceAllocationManager" as allocationMgr
+control "taskMgr : TaskManagerController" as taskMgr
+control "auditLogMgr : AuditLogManagerController" as auditLogMgr
+control "resourceDAO : ResourceDAO" as resourceDAO
+control "taskDAO : TaskDAO" as taskDAO
+entity "task : Task" as task
+entity "dependent : Task" as dependent
+entity "resource : Resource" as resource
+entity "res : Reservation" as res
 
-	Dispatcher_1 -> EventStatusScreen : 1 onManualReservationClicked()
+note left of D1
+  Each dispatcher runs a separate client instance;
+  the second client's chain is identical and omitted.
+end note
+
+par two dispatchers reserve the same resource at the same time
+  D1 -> statusScreen : onManualReservationClicked()
 else
-
-	Dispatcher_2 -> EventStatusScreen : 2 onManualReservationClicked()
+  D2 -> statusScreen : onManualReservationClicked()
 end
-opt
 
-	TaskManagerController -> _TaskDAO : 79 updateStatus(taskId, status)
+statusScreen -> taskCtrl ++ : reserveManually(taskId, resourceIds)
+taskCtrl -> crisisClient ++ : sendRequest(action, payload)
+crisisClient -> crisisServer ++ : handleMessageFromClient(msg, client)
+crisisServer -> allocationMgr ++ : reserveResourcesManually(taskId, resourceIds)
+allocationMgr -> taskDAO ++ : findById(taskId)
+taskDAO --> allocationMgr -- : task
+allocationMgr -> task ++ : arePrerequisitesCompleted()
+task --> allocationMgr -- : true
+allocationMgr -> resourceDAO ++ : reservePackageAtomically(taskId, resourceIds)
+
+alt first transaction: lock acquired and all resources available
+  resourceDAO --> allocationMgr -- : true (COMMIT)
+  loop for each reserved resource
+    allocationMgr -> resource ++ : reserve()
+    deactivate resource
+  end
+  allocationMgr -> res ** : <<create>>
+  allocationMgr -> taskDAO ++ : updateStatus(taskId, status)
+  deactivate taskDAO
+  allocationMgr -> auditLogMgr ++ : logAction(performedBy, entityType, entityId, action, oldValue, newValue)
+  deactivate auditLogMgr
+  allocationMgr --> crisisServer : SUCCESS
+  crisisServer -> monitorScreen ++ : appendLog(line)
+  deactivate monitorScreen
+  crisisServer -> crisisServer : sendToAllClients(msg)
+  crisisServer -> crisisClient : handleMessageFromServer(msg)
+  crisisClient -> taskCtrl : onTaskUpdated(push)
+  taskCtrl -> statusScreen ++ : refreshStatus(incident)
+  taskCtrl -> statusScreen : showMessage(message, isError)
+  deactivate statusScreen
+else Race Condition: second client - resource already locked by the first, rollback
+  resourceDAO --> allocationMgr : false (ROLLBACK)
+  allocationMgr --> crisisServer : CONFLICT
+  crisisServer -> monitorScreen ++ : appendLog(line)
+  deactivate monitorScreen
+  crisisServer -> client ++ : sendToClient(msg)
+  client -> crisisClient : handleMessageFromServer(msg)
+  deactivate client
+  crisisClient -> taskCtrl : handleResponse(response)
+  taskCtrl -> statusScreen ++ : showMessage(message, isError)
+  taskCtrl -> statusScreen : refreshStatus(incident)
+  deactivate statusScreen
 end
-loop
+deactivate allocationMgr
+deactivate crisisServer
+deactivate crisisClient
+deactivate taskCtrl
 
-	TaskManagerController -> task___Task : 52 cancel()
-	TaskManagerController -> _TaskDAO : 53 updateStatus(taskId, status)
-	TaskManagerController -> _TaskResourceAllocationManager : 54 releaseTaskResources(taskId)
-	_TaskResourceAllocationManager -> _ResourceDAO : 55 releaseByTask(taskId)
-	_TaskResourceAllocationManager -> resource___Resource ++ : 56 release()
-end
-loop
-
-	TaskManagerController -> dependent___Task ++ : 77 arePrerequisitesCompleted()
-	dependent___Task --> TaskManagerController : 78 completed
-end
-loop
-
-	_TaskResourceAllocationManager -> resource___Resource : 76 release()
-end
-loop
-
-end
-alt
-
-	_ResourceDAO --> _TaskResourceAllocationManager : 13 true (COMMIT)
-create 	participant "res : Reservation" as res___Reservation <<entity2>>
-	_TaskResourceAllocationManager -> res___Reservation ++ : 15 <<create>>
-	_TaskResourceAllocationManager -> _TaskDAO : 16 updateStatus(taskId, status)
-	_TaskResourceAllocationManager -> _AuditLogManagerController : 17 logAction(performedBy, entityType, entityId, action, oldValue, newValue)
-	_TaskResourceAllocationManager --> _RequestRouter : 18 SUCCESS
-	_TaskResourceAllocationManager -> resource___Resource : 14 reserve()
-	_RequestRouter --> _CrisisSyncServer : 19 SUCCESS
-	_CrisisSyncServer -> _ServerMonitorScreen ++ : 20 appendLog(line)
-	_CrisisSyncServer -> CrisisSyncClient : 22 handleMessageFromServer(msg)
-	_CrisisSyncServer -> _CrisisSyncServer : 21 sendToAllClients(msg)
-	CrisisSyncClient -> ClientTaskController : 23 handleResponse(msg)
-	ClientTaskController -> EventStatusScreen : 24 refreshStatus(incident)
-	ClientTaskController -> EventStatusScreen : 25 showMessage(message, isError)
-else
-
-	_ResourceDAO --> _TaskResourceAllocationManager : 26 false (ROLLBACK)
-	_TaskResourceAllocationManager --> _RequestRouter : 27 CONFLICT
-	_RequestRouter --> _CrisisSyncServer : 28 CONFLICT
-	_CrisisSyncServer -> _ServerMonitorScreen : 29 appendLog(line)
-	_CrisisSyncServer -> client___ConnectionToClient ++ : 30 sendToClient(msg)
-	client___ConnectionToClient -> CrisisSyncClient : 31 handleMessageFromServer(msg)
-	CrisisSyncClient -> ClientTaskController : 32 handleResponse(msg)
-	ClientTaskController -> EventStatusScreen : 33 showMessage(message, isError)
-	ClientTaskController -> EventStatusScreen : 34 refreshStatus(incident)
-end
-alt
-
-	Dispatcher_1 -> EventStatusScreen : 35 onCancelTaskClicked()
-	EventStatusScreen -> ClientTaskController : 36 cancelTask(taskId)
-	ClientTaskController -> CrisisSyncClient : 37 sendToServer(msg)
-	CrisisSyncClient -> _CrisisSyncServer : 38 handleMessageFromClient(msg, client)
-	_CrisisSyncServer -> _RequestRouter : 39 route(msg, client)
-	_RequestRouter -> TaskManagerController : 40 getCancellationImpact(taskId)
-	TaskManagerController --> _RequestRouter : 41 affectedTasks
-	_RequestRouter --> _CrisisSyncServer : 42 affectedTasks
-	_CrisisSyncServer -> client___ConnectionToClient : 43 sendToClient(msg)
-	client___ConnectionToClient -> CrisisSyncClient : 44 handleMessageFromServer(msg)
-	CrisisSyncClient -> ClientTaskController : 45 handleResponse(msg)
-	ClientTaskController -> EventStatusScreen : 46 confirmCancellation(affectedTasks)
-else
-
-	Field_Commander -> EventStatusScreen : 64 onReportTaskCompletionClicked()
-	EventStatusScreen -> ClientTaskController : 65 reportTaskCompletion(taskId)
-	ClientTaskController -> CrisisSyncClient : 66 sendToServer(msg)
-	CrisisSyncClient -> _CrisisSyncServer : 67 handleMessageFromClient(msg, client)
-	_CrisisSyncServer -> _RequestRouter : 68 route(msg, client)
-	_RequestRouter -> TaskManagerController : 69 completeTask(taskId, reportedBy)
-	TaskManagerController -> _TaskDAO : 70 findById(taskId)
-	_TaskDAO --> TaskManagerController : 71 task
-	TaskManagerController -> task___Task : 72 complete()
-	TaskManagerController -> _TaskDAO : 73 updateStatus(taskId, status)
-	TaskManagerController -> _TaskResourceAllocationManager : 74 releaseTaskResources(taskId)
-	_TaskResourceAllocationManager -> _ResourceDAO : 75 releaseByTask(taskId)
-	TaskManagerController -> _AuditLogManagerController : 80 logAction(performedBy, entityType, entityId, action, oldValue, newValue)
-	TaskManagerController --> _RequestRouter : 81 true
-	_RequestRouter --> _CrisisSyncServer : 82 true
-	_CrisisSyncServer -> CrisisSyncClient : 84 handleMessageFromServer(msg)
-	CrisisSyncClient -> ClientTaskController : 85 handleResponse(msg)
-	ClientTaskController -> EventStatusScreen : 86 refreshStatus(incident)
-	ClientTaskController -> EventStatusScreen : 87 showMessage(message, isError)
+alt dispatcher cancels task
+  D1 -> statusScreen : onCancelTaskClicked()
+  statusScreen -> taskCtrl ++ : cancelTask(taskId)
+  taskCtrl -> crisisClient ++ : sendRequest(action, payload)
+  crisisClient -> crisisServer ++ : handleMessageFromClient(msg, client)
+  crisisServer -> taskMgr ++ : getCancellationImpact(taskId)
+  taskMgr --> crisisServer -- : affectedTasks
+  crisisServer -> client ++ : sendToClient(msg)
+  deactivate crisisServer
+  client -> crisisClient : handleMessageFromServer(msg)
+  deactivate client
+  crisisClient -> taskCtrl : handleResponse(response)
+  taskCtrl -> statusScreen ++ : confirmCancellation(affectedTasks)
+  statusScreen --> taskCtrl -- : confirmed
+  opt dispatcher confirms cancellation
+    taskCtrl -> crisisClient : sendRequest(action, payload)
+    crisisClient -> crisisServer ++ : handleMessageFromClient(msg, client)
+    crisisServer -> taskMgr ++ : cancelTask(taskId)
+    loop for the task and each dependent non-final task
+      taskMgr -> task ++ : cancel()
+      deactivate task
+      taskMgr -> taskDAO ++ : updateStatus(taskId, status)
+      deactivate taskDAO
+      taskMgr -> allocationMgr ++ : releaseTaskResources(taskId)
+      allocationMgr -> resourceDAO ++ : releaseByTask(taskId)
+      deactivate resourceDAO
+      allocationMgr -> resource ++ : release()
+      deactivate resource
+      deactivate allocationMgr
+    end
+    taskMgr -> auditLogMgr ++ : logAction(performedBy, entityType, entityId, action, oldValue, newValue)
+    deactivate auditLogMgr
+    taskMgr --> crisisServer -- : OK
+    crisisServer -> crisisServer : sendToAllClients(msg)
+    crisisServer -> crisisClient : handleMessageFromServer(msg)
+    deactivate crisisServer
+    crisisClient -> taskCtrl : onTaskUpdated(push)
+    taskCtrl -> statusScreen ++ : refreshStatus(incident)
+    deactivate statusScreen
+  end
+  deactivate crisisClient
+  deactivate taskCtrl
+else field commander reports task completion
+  FC -> statusScreen : onReportTaskCompletionClicked()
+  statusScreen -> taskCtrl ++ : reportTaskCompletion(taskId)
+  taskCtrl -> crisisClient ++ : sendRequest(action, payload)
+  crisisClient -> crisisServer ++ : handleMessageFromClient(msg, client)
+  crisisServer -> taskMgr ++ : completeTask(taskId, reportedBy)
+  taskMgr -> taskDAO ++ : findById(taskId)
+  taskDAO --> taskMgr -- : task
+  taskMgr -> task ++ : complete()
+  deactivate task
+  taskMgr -> taskDAO ++ : updateStatus(taskId, status)
+  deactivate taskDAO
+  taskMgr -> allocationMgr ++ : releaseTaskResources(taskId)
+  allocationMgr -> resourceDAO ++ : releaseByTask(taskId)
+  deactivate resourceDAO
+  loop for each released resource
+    allocationMgr -> resource ++ : release()
+    deactivate resource
+  end
+  deactivate allocationMgr
+  loop for each dependent task
+    taskMgr -> dependent ++ : arePrerequisitesCompleted()
+    dependent --> taskMgr -- : completed
+    opt all prerequisites completed
+      taskMgr -> taskDAO ++ : updateStatus(taskId, status)
+      deactivate taskDAO
+    end
+  end
+  taskMgr -> auditLogMgr ++ : logAction(performedBy, entityType, entityId, action, oldValue, newValue)
+  deactivate auditLogMgr
+  taskMgr --> crisisServer -- : true
+  crisisServer -> crisisServer : sendToAllClients(msg)
+  crisisServer -> crisisClient : handleMessageFromServer(msg)
+  deactivate crisisServer
+  crisisClient -> taskCtrl : onTaskUpdated(push)
+  taskCtrl -> statusScreen ++ : refreshStatus(incident)
+  taskCtrl -> statusScreen : showMessage(message, isError)
+  deactivate statusScreen
+  deactivate crisisClient
+  deactivate taskCtrl
 end
 @enduml
