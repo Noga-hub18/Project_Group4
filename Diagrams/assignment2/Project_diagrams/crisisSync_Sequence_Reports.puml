@@ -2,7 +2,7 @@
 skinparam sequenceMessageAlign center
 skinparam responseMessageBelowArrow true
 
-actor "admin : SystemAdmin" as admin
+actor "admin : System Admin" as admin
 boundary "adminScreen : AdminScreen" as adminScreen
 control "clientReportsCtrl : ClientReportsController" as clientReportsCtrl
 control "crisisClient : CrisisSyncClient" as crisisClient
@@ -16,108 +16,108 @@ control "reportDAO : ReportDAO" as reportDAO
 admin -> adminScreen : 1: onOpenReportsClicked()
 activate adminScreen
 
-create boundary "reportsScreen : ReportsScreen" as reportsScreen
-adminScreen -> reportsScreen : 2: <<create>>
-activate reportsScreen
-
-reportsScreen -> clientReportsCtrl : 3: getGeneratedReports()
+adminScreen -> clientReportsCtrl : 2: getGeneratedReports()
 activate clientReportsCtrl
+deactivate adminScreen
 
-clientReportsCtrl -> crisisClient : 4: sendRequest(MessageType.GET_REPORTS, null)
+create boundary "reportsScreen : ReportsScreen" as reportsScreen
+clientReportsCtrl --> reportsScreen : 3: <<create>>
+
+clientReportsCtrl -> crisisClient : 4: sendRequest(action, payload)
 activate crisisClient
 
-crisisClient -> crisisServer : 5: handleMessageFromClient(request, client)
+crisisClient -> crisisServer : 5: handleMessageFromClient(msg, client)
 activate crisisServer
 
-crisisServer -> reportGenCtrl : 6: getGeneratedReports(request, client)
-activate reportGenCtrl
-
-reportGenCtrl -> loginCtrl : 7: isAuthorized(client, UserRole.SYSTEM_ADMIN)
+crisisServer -> loginCtrl : 6: isAuthorized(client, requiredRole)
 activate loginCtrl
-loginCtrl --> reportGenCtrl : 8: true
+loginCtrl --> crisisServer : 7: true
 deactivate loginCtrl
+
+crisisServer -> reportGenCtrl : 8: getGeneratedReports()
+activate reportGenCtrl
 
 reportGenCtrl -> reportDAO : 9: findAll()
 activate reportDAO
 reportDAO --> reportGenCtrl : 10: reports : List<Report>
 deactivate reportDAO
 
-reportGenCtrl --> crisisServer : 11: response : MessageEnvelope
+reportGenCtrl --> crisisServer : 11: reports : List<Report>
 deactivate reportGenCtrl
 
-crisisServer --> crisisClient : 12: response : MessageEnvelope
+crisisServer -> crisisClient : 12: handleMessageFromServer(msg)
 deactivate crisisServer
 
 crisisClient -> clientReportsCtrl : 13: handleResponse(response)
 deactivate crisisClient
 
-clientReportsCtrl --> reportsScreen : 14: displayReports(reports) [via Observer]
-deactivate clientReportsCtrl
+clientReportsCtrl -> reportsScreen : 14: displayReports(reports)
+activate reportsScreen
 deactivate reportsScreen
-deactivate adminScreen
+deactivate clientReportsCtrl
 
 == View or Generate SLA Reports for Different Months ==
 
-loop [Admin Views or Generates Reports]
-    alt [View Existing Report]
-        admin -> reportsScreen : 15: onViewReportClicked(reportId)
+loop for each selected month
+    alt View Existing SLA Report
+        admin -> reportsScreen : 15: onViewReportClicked()
         activate reportsScreen
 
         reportsScreen -> clientReportsCtrl : 16: getReportById(reportId)
         activate clientReportsCtrl
 
-        clientReportsCtrl -> crisisClient : 17: sendRequest(MessageType.GET_REPORT_BY_ID, reportId)
+        clientReportsCtrl -> crisisClient : 17: sendRequest(action, payload)
         activate crisisClient
 
-        crisisClient -> crisisServer : 18: handleMessageFromClient(request, client)
+        crisisClient -> crisisServer : 18: handleMessageFromClient(msg, client)
         activate crisisServer
 
-        crisisServer -> reportGenCtrl : 19: getReport(request, client)
-        activate reportGenCtrl
-
-        reportGenCtrl -> loginCtrl : 20: isAuthorized(client, UserRole.SYSTEM_ADMIN)
+        crisisServer -> loginCtrl : 19: isAuthorized(client, requiredRole)
         activate loginCtrl
-        loginCtrl --> reportGenCtrl : 21: true
+        loginCtrl --> crisisServer : 20: true
         deactivate loginCtrl
+
+        crisisServer -> reportGenCtrl : 21: getReport(reportId)
+        activate reportGenCtrl
 
         reportGenCtrl -> reportDAO : 22: findById(reportId)
         activate reportDAO
         reportDAO --> reportGenCtrl : 23: report : Report
         deactivate reportDAO
 
-        reportGenCtrl --> crisisServer : 24: response : MessageEnvelope
+        reportGenCtrl --> crisisServer : 24: report : Report
         deactivate reportGenCtrl
 
-        crisisServer --> crisisClient : 25: response : MessageEnvelope
+        crisisServer -> crisisClient : 25: handleMessageFromServer(msg)
         deactivate crisisServer
 
         crisisClient -> clientReportsCtrl : 26: handleResponse(response)
         deactivate crisisClient
 
-        clientReportsCtrl --> reportsScreen : 27: displayReport(report) [via Observer]
+        clientReportsCtrl -> reportsScreen : 27: displayReport(report)
         deactivate clientReportsCtrl
         deactivate reportsScreen
 
-    else [Generate On-Demand SLA Report]
-        admin -> reportsScreen : 28: onGenerateOnDemandClicked(ReportType.SLA_COMPLIANCE, month)
+    else Generate On-Demand SLA Reports for Past Month
+        admin -> reportsScreen : 28: onGenerateOnDemandClicked()
         activate reportsScreen
 
-        reportsScreen -> clientReportsCtrl : 29: generateOnDemandReport(ReportType.SLA_COMPLIANCE, month)
+        reportsScreen -> clientReportsCtrl : 29: generateOnDemandReport(type, month)
         activate clientReportsCtrl
 
-        clientReportsCtrl -> crisisClient : 30: sendRequest(MessageType.GENERATE_REPORT, payload)
+        clientReportsCtrl -> crisisClient : 30: sendRequest(action, payload)
         activate crisisClient
 
-        crisisClient -> crisisServer : 31: handleMessageFromClient(request, client)
+        crisisClient -> crisisServer : 31: handleMessageFromClient(msg, client)
         activate crisisServer
 
-        crisisServer -> reportGenCtrl : 32: generateReport(request, client)
-        activate reportGenCtrl
-
-        reportGenCtrl -> loginCtrl : 33: isAuthorized(client, UserRole.SYSTEM_ADMIN)
+        crisisServer -> loginCtrl : 32: isAuthorized(client, requiredRole)
         activate loginCtrl
-        loginCtrl --> reportGenCtrl : 34: true
+        loginCtrl --> crisisServer : 33: true
         deactivate loginCtrl
+
+        crisisServer -> reportGenCtrl : 34: generateReport(type, month)
+        activate reportGenCtrl
 
         reportGenCtrl -> reportDAO : 35: averageCloseTimeByType(month)
         activate reportDAO
@@ -125,22 +125,26 @@ loop [Admin Views or Generates Reports]
         deactivate reportDAO
 
         create entity "slaReport : SlaReport" as slaReport
-        reportGenCtrl -> slaReport : 37: <<create>>
+        reportGenCtrl --> slaReport : 37: <<create>>
 
-        reportGenCtrl -> reportDAO : 38: save(slaReport)
+        reportGenCtrl -> slaReport : 38: generate(data)
+        activate slaReport
+        deactivate slaReport
+
+        reportGenCtrl -> reportDAO : 39: save(report)
         activate reportDAO
         deactivate reportDAO
 
-        reportGenCtrl --> crisisServer : 39: response : MessageEnvelope
+        reportGenCtrl --> crisisServer : 40: slaReport : Report
         deactivate reportGenCtrl
 
-        crisisServer --> crisisClient : 40: response : MessageEnvelope
+        crisisServer -> crisisClient : 41: handleMessageFromServer(msg)
         deactivate crisisServer
 
-        crisisClient -> clientReportsCtrl : 41: handleResponse(response)
+        crisisClient -> clientReportsCtrl : 42: handleResponse(response)
         deactivate crisisClient
 
-        clientReportsCtrl --> reportsScreen : 42: displayReport(slaReport) [via Observer]
+        clientReportsCtrl -> reportsScreen : 43: displayReport(report)
         deactivate clientReportsCtrl
         deactivate reportsScreen
     end
@@ -148,22 +152,26 @@ end
 
 == Automatic End-of-Month Generation ==
 
-opt [End of Month Scheduled Trigger]
-    reportGenCtrl -> reportGenCtrl : 43: scheduleMonthlyGeneration()
+opt Automatic End of Month Generation
+    reportGenCtrl -> reportGenCtrl : 44: scheduleMonthlyGeneration()
     activate reportGenCtrl
 
-    reportGenCtrl -> reportGenCtrl : 44: generateMonthlyReports(month)
-    reportGenCtrl -> reportGenCtrl : 45: generateReport(ReportType.SLA_COMPLIANCE, month)
+    reportGenCtrl -> reportGenCtrl : 45: generateMonthlyReports(month)
+    reportGenCtrl -> reportGenCtrl : 46: generateReport(type, month)
 
-    reportGenCtrl -> reportDAO : 46: averageCloseTimeByType(month)
+    reportGenCtrl -> reportDAO : 47: averageCloseTimeByType(month)
     activate reportDAO
-    reportDAO --> reportGenCtrl : 47: slaData : Map
+    reportDAO --> reportGenCtrl : 48: slaData : Map
     deactivate reportDAO
 
     create entity "monthlyReport : SlaReport" as monthlyReport
-    reportGenCtrl -> monthlyReport : 48: <<create>>
+    reportGenCtrl --> monthlyReport : 49: <<create>>
 
-    reportGenCtrl -> reportDAO : 49: save(monthlyReport)
+    reportGenCtrl -> monthlyReport : 50: generate(data)
+    activate monthlyReport
+    deactivate monthlyReport
+
+    reportGenCtrl -> reportDAO : 51: save(report)
     activate reportDAO
     deactivate reportDAO
 
