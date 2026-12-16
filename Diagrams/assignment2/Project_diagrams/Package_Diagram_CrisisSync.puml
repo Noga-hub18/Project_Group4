@@ -1,53 +1,202 @@
 @startuml
+' CrisisSync (Group 4) - Package Diagram
+' Exported from G4_Assignment2.vpp, diagram 'Package Diagram CrisisSync'.
+' Visual Paradigm cannot export package diagrams to PlantUML, so this file was generated
+' from the model: packages, the classes they contain, «import»/«access» dependencies and notes.
+set namespaceSeparator none
 skinparam packageStyle folder
+hide members
 top to bottom direction
 
-package "client.boundary" {
+package "server.app" as server_app {
+  class ServerApplication <<control>>
 }
 
-package "client.control" {
+package "server.boundary" as server_boundary {
+  class ClientRow <<boundary>>
+  class ServerMonitorScreen <<boundary>>
+  class MockBillingAdapter <<boundary>>
+  interface ServerEventListener <<boundary>>
+  abstract class BillingAdapter <<boundary>>
 }
 
-package "server.control" {
+package "client.app" as client_app {
+  class ClientApplicationLauncher <<control>>
 }
 
-package "server.dao" {
+package "javafx" as javafx <<framework>> {
+  class Application <<boundary>>
 }
 
-package "common.entity" {
+package "client.boundary" as client_boundary {
+  class AdminScreen <<boundary>>
+  abstract class BaseScreen <<boundary>>
+  class EventStatusScreen <<boundary>>
+  class DispatcherScreen <<boundary>>
+  abstract class SecondaryScreen <<boundary>>
+  class LoginScreen <<boundary>>
+  class LogisticsOfficerScreen <<boundary>>
+  class ReportsScreen <<boundary>>
+  abstract class RoleScreen <<boundary>>
+  class OperationalCrewScreen <<boundary>>
+  class FieldCommanderScreen <<boundary>>
 }
 
-package "common.protocol" {
+package "server.control" as server_control {
+  class ResourceManagerController <<control>>
+  class NearestLocationStrategy <<control>>
+  class TaskManagerController <<control>>
+  class DataImportController <<control>>
+  class CrisisSyncServer <<control>>
+  abstract class AllocationStrategy <<control>>
+  class CsvDataImporter <<control>>
+  class AuditLogManagerController <<control>>
+  abstract class DataImporter <<control>>
+  class ReportGenerationController <<control>>
+  class IncidentManagerController <<control>>
+  class ServerCrewController <<control>>
+  class JsonDataImporter <<control>>
+  class SqlScriptDataImporter <<control>>
+  class ServerLoginController <<control>>
+  class FastestAvailabilityStrategy <<control>>
+  class TaskResourceAllocationManager <<control>>
+  class ServerUserManagementController <<control>>
 }
 
-package "javafx" <<framework>> {
+package "common.protocol" as common_protocol {
+  enum MessageType
+  class EquipmentUpdatesPayload <<entity>>
+  class EquipmentEditRequest <<entity>>
 }
 
-package "ocsf" <<framework>> {
+package "common.entity" as common_entity {
+  class Incident <<entity>>
+  abstract class Resource <<entity>>
+  enum AllocationCriterion
+  enum ReportType
+  class Shift <<entity>>
+  class SlaReport <<entity>>
+  enum UserRole
+  enum ReadyStatus
+  class Equipment <<entity>>
+  class UtilizationReport <<entity>>
+  enum IncidentStatus
+  enum TaskStatus
+  enum StaffRole
+  class IncidentCost <<entity>>
+  class AuditLogEntry <<entity>>
+  enum ReservationResult
+  enum ResourceStatus
+  class BillingResult <<entity>>
+  class Task <<entity>>
+  class Reservation <<entity>>
+  enum IncidentType
+  enum LoginResult
+  class UserAccount <<entity>>
+  enum EquipmentType
+  enum ExceptionalAvailability
+  abstract class Report <<entity>>
+  class StaffMember <<entity>>
 }
 
-package "jdbc" <<framework>> {
+package "client.control" as client_control {
+  abstract class ClientControl <<control>>
+  class CrisisSyncClient <<control>>
+  class ClientEventController <<control>>
+  class ClientCrewController <<control>>
+  class ClientResourceController <<control>>
+  class ClientUserManagementController <<control>>
+  class ClientTaskController <<control>>
+  class ClientLoginController <<control>>
+  class ClientReportsController <<control>>
+  interface ResourceUpdateListener <<control>>
 }
 
-' Client Layer Dependencies
-"client.boundary" ..> "client.control" : <<import>>
-"client.boundary" ..> "javafx" : <<import>>
-"client.boundary" ..> "common.entity" : <<access>>
+package "server.dao" as server_dao {
+  class TaskDAO <<control>>
+  class AuditLogDAO <<control>>
+  class UserDAO <<control>>
+  class ReportDAO <<control>>
+  class DBConnector <<control>>
+  class ResourceDAO <<control>>
+  class IncidentDAO <<control>>
+}
 
-"client.control" ..> "ocsf" : <<import>>
-"client.control" ..> "common.protocol" : <<import>>
-"client.control" ..> "common.entity" : <<import>>
+package "braude-ocsf-plus" as braude_ocsf_plus <<framework>> {
+  package "client" as braude_ocsf_plus_client {
+    abstract class AbstractClient <<control>>
+    class EnhancedClient <<control>>
+  }
+  package "protocol" as braude_ocsf_plus_protocol {
+    class MessageEnvelope <<entity>>
+    enum ResponseStatus
+  }
+  package "server" as braude_ocsf_plus_server {
+    class ConnectionToClient <<control>>
+    abstract class AbstractServer <<control>>
+    class ClientSessionManager <<control>>
+    abstract class EnhancedServer <<control>>
+    interface RequestHandler <<control>>
+  }
+}
 
-' Server Layer Dependencies
-"server.control" ..> "ocsf" : <<import>>
-"server.control" ..> "common.protocol" : <<import>>
-"server.control" ..> "common.entity" : <<import>>
-"server.control" ..> "server.dao" : <<import>>
+package "jdbc" as jdbc {
+}
 
-"server.dao" ..> "jdbc" : <<import>>
-"server.dao" ..> "common.entity" : <<import>>
+' Dependencies
+client_app ..> javafx : <<import>>
+client_app ..> client_boundary : <<import>>
+client_boundary ..> common_entity : <<import>>
+client_boundary ..> javafx : <<import>>
+server_control ..> common_protocol : <<import>>
+server_control ..> common_entity : <<import>>
+server_control ..> server_boundary : <<import>>
+server_control ..> server_dao : <<access>>
+server_boundary ..> common_entity : <<import>>
+server_boundary ..> javafx : <<import>>
+server_dao ..> common_entity : <<import>>
+server_dao ..> jdbc : <<access>>
+server_app ..> server_control : <<import>>
+server_app ..> server_boundary : <<import>>
+server_app ..> javafx : <<import>>
+server_control ..> braude_ocsf_plus_protocol : <<import>>
+server_control ..> braude_ocsf_plus_server : <<import>>
+client_boundary ..> client_control : <<import>>
+client_control ..> common_entity : <<import>>
+client_control ..> common_protocol : <<import>>
+client_control ..> braude_ocsf_plus_protocol : <<import>>
+client_control ..> braude_ocsf_plus_client : <<import>>
+common_protocol ..> common_entity : <<import>>
+server_app ..> server_dao : <<access>>
+server_dao ..> common_protocol : <<import>>
+server_app ..> jdbc : <<access>>
+server_control ..> jdbc : <<access>>
 
-' Common Layer Dependencies
-"common.protocol" ..> "common.entity" : <<import>>
+' Notes
+note as N1
+Layered client-server architecture (OCSF+ over TCP/IP). Client and
+server never depend on each other; they share only common.protocol
+(MessageType, payloads), common.entity and the braude-ocsf-plus
+framework (MessageEnvelope). All dependencies point down toward common
+and the frameworks, so there are no cyclic dependencies.
+end note
+note as N2
+«access» marks the database layers (server.dao, jdbc): private use
+that is not passed on, so no other package can reach them through
+server.control or server.app. All other dependencies are «import».
+end note
+note as N3
+implements Serializable,so OCSF+ can send it over TCP/IP. The only
+link between client and server classes
+end note
+note as N4
+All SQL statements and the reservation transaction (commit / rollback)
+are in server.dao (PreparedStatement). server.control and server.app
+use jdbc only to handle SQLException and to test the database
+connection at startup. No client package depends on server.dao or
+jdbc.
+end note
+N1 .. common_protocol
+server_dao .. N4
 
 @enduml
