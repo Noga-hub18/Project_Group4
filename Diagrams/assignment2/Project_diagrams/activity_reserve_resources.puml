@@ -3,7 +3,7 @@ title Process 1: Reserve Resource Package & Complete Task
 
 |Dispatcher|
 start
-:Select Task from Status Screen;
+:Select Task From Status Screen;
 
 |TaskManagerController|
 :Validate Task State;
@@ -21,7 +21,7 @@ if () then ([Task is Ready])
     else ([Any Unavailable])
       :Rollback Transaction;
       |Dispatcher|
-      :Show Failure & Refresh Screen;
+      :View Failure Message;
       stop
     endif
   else ([Automatic])
@@ -44,7 +44,7 @@ if () then ([Task is Ready])
 
     if () then ([Allocation Failed])
       |Dispatcher|
-      :Show Failure & Refresh Screen;
+      :View Failure Message;
       stop
     else ([Allocation Succeeded])
     endif
@@ -52,7 +52,7 @@ if () then ([Task is Ready])
 else ([Task Not Ready])
   :Reject Reservation;
   |Dispatcher|
-  :Show Invalid State Error;
+  :View Invalid State Error;
   stop
 endif
 
@@ -75,11 +75,11 @@ end fork
 :Verify Commander & Task State;
 
 if () then ([Authorized & Active])
-  :Set Task State to Completed;
+  :Set Task to Completed;
 else ([Unauthorized / Invalid])
   :Reject Completion Report;
   |Field Commander|
-  :Show Error Message;
+  :View Error Message;
   stop
 endif
 
@@ -98,6 +98,6 @@ end fork
 :Send Update to Event Subscribers;
 
 |Field Commander|
-:Display Completion Confirmation;
+:View Completion Confirmation;
 stop
 @enduml
