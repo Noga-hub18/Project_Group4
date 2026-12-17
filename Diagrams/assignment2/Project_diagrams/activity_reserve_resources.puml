@@ -5,7 +5,7 @@ title Process 1: Reserve Resource Package & Complete Task
 start
 :Select Task From Status Screen;
 
-|TaskManagerController|
+|TaskResourceAllocationManager|
 :Validate Task State;
 
 if () then ([Task is Ready])
@@ -50,13 +50,14 @@ if () then ([Task is Ready])
     endif
   endif
 else ([Task Not Ready])
+  |TaskResourceAllocationManager|
   :Reject Reservation;
   |Dispatcher|
   :View Invalid State Error;
   stop
 endif
 
-|TaskManagerController|
+|TaskResourceAllocationManager|
 :Set Task State to Active;
 
 fork
@@ -75,7 +76,7 @@ end fork
 :Verify Commander & Task State;
 
 if () then ([Authorized & Active])
-  :Set Task to Completed;
+  :Set Task State to Completed;
 else ([Unauthorized / Invalid])
   :Reject Completion Report;
   |Field Commander|
