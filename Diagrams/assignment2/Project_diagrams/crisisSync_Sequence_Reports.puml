@@ -2,7 +2,7 @@
 skinparam sequenceMessageAlign center
 skinparam responseMessageBelowArrow true
 
-actor "admin : System Admin" as admin
+actor "admin : System Administrator" as admin
 boundary "adminScreen : AdminScreen" as adminScreen
 control "clientReportsCtrl : ClientReportsController" as clientReportsCtrl
 control "crisisClient : CrisisSyncClient" as crisisClient
